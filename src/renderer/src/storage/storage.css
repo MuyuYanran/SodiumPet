@@ -1,0 +1,119 @@
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: #0d1017;
+  overflow: hidden;
+}
+
+.storage {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  box-sizing: border-box;
+  background: #0d1017;
+  color: #e8edf7;
+  font-family: 'Microsoft YaHei', system-ui, sans-serif;
+  overflow-y: auto;
+  padding: 14px 18px;
+  gap: 16px;
+}
+
+.storage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  -webkit-app-region: drag;
+}
+
+.storage-head .mini,
+.storage-head .icon-btn,
+.storage-actions {
+  -webkit-app-region: no-drag;
+}
+
+.storage-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.storage-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.storage-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.storage-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #b8c4d8;
+}
+
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.photo-cell {
+  background: #131826;
+  border: 1px solid #1d2637;
+  border-radius: 12px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.photo-big {
+  width: 100%;
+  height: 150px;
+  object-fit: contain;
+  background: #0b0e14;
+  border-radius: 8px;
+}
+
+.photo-cell-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.icon-btn {
+  background: transparent;
+  border: none;
+  color: #6f7a8d;
+  font-size: 16px;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+[data-theme='day'] .storage,
+[data-theme='day'] .photo-cell {
+  background: #eef2f8;
+  color: #1b2434;
+}
+
+[data-theme='day'] .photo-cell {
+  background: #ffffff;
+  border-color: #cfd8e6;
+}
+
+[data-theme='day'] .photo-big {
+  background: #dfe6f1;
+}
+
+[data-theme='day'] .storage-section-head {
+  color: #37455c;
+}
