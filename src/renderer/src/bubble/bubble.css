@@ -1,0 +1,67 @@
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+
+.bubble-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%) translateY(6px);
+  max-width: 300px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.bubble-wrap.on {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.bubble-text {
+  background: rgba(16, 20, 30, 0.94);
+  border: 1px solid #35415a;
+  border-radius: 12px;
+  padding: 9px 13px;
+  color: #eef3ff;
+  font: 13px/1.55 'Microsoft YaHei', system-ui, sans-serif;
+  text-align: center;
+  word-break: break-word;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.bubble-tail {
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 7px solid rgba(16, 20, 30, 0.94);
+}
+
+[data-theme='day'] .bubble-text {
+  background: #ffffff;
+  color: #1b2434;
+  border-color: #cfd8e6;
+}
+[data-theme='day'] .bubble-tail {
+  border-top-color: #ffffff;
+}
+
+.cursor {
+  color: var(--accent, #ffd54a);
+  animation: blink 0.8s steps(1) infinite;
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
