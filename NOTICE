@@ -1,0 +1,11 @@
+﻿# NOTICE
+
+本项目代码采用 MIT 许可证。以下第三方资源/软件有各自的许可：
+
+- **Live2D Cubism Core**（`assets/lib/live2dcubismcore.min.js`）：版权归 Live2D Inc. 所有，
+  使用需遵守 Live2D Cubism SDK 的许可证条款。本项目仅将其用于渲染 Live2D 模型。
+- **pixi.js / pixi-live2d-display**：MIT。
+- **Electron / React / Vite**：MIT。
+- 内置角色立绘、表情包（`assets/stickers/`）与「小钠」相关设定：本仓库作者自制，
+  随本项目以 MIT 发布；若要用于商业用途请自行确认肖像与角色设定归属。
+- 玩法设计参考「虚拟桌宠模拟器（VPet）」，未复制其代码或美术资源。

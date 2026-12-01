@@ -1,0 +1,36 @@
+﻿{
+  "name": "示例扩展：奶茶与整理书柜",
+  "author": "you",
+  "items": [
+    {
+      "id": "example-milktea",
+      "icon": "🧋",
+      "name": "实验级乳浊液",
+      "nameNormal": "特调奶茶",
+      "category": "drink",
+      "price": 20,
+      "desc": "甜度可控的乳浊液，摇匀后饮用",
+      "descNormal": "甜度刚好，冰块加倍",
+      "effects": { "electron": 12, "mood": 8 },
+      "descNormalNote": "可选字段会被忽略"
+    }
+  ],
+  "jobs": [
+    {
+      "id": "example-tidy",
+      "icon": "🗄️",
+      "name": "整理样品柜",
+      "nameNormal": "整理书柜",
+      "kind": "work",
+      "minutes": 12,
+      "coin": 60,
+      "exp": 14,
+      "electron": 10,
+      "satiety": 5,
+      "mood": 1,
+      "level": 2,
+      "desc": "按编号把样品排好",
+      "descNormal": "按颜色把书排好"
+    }
+  ]
+}

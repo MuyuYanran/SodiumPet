@@ -1,0 +1,10 @@
+﻿node_modules/
+out/
+release/
+.npm-cache/
+.ebcache/
+.electron-cache/
+.devdata/
+tools/downloads/
+data/
+*.log
