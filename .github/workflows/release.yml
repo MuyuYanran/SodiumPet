@@ -17,7 +17,8 @@ jobs:
         include:
           - os: windows-latest
             target: win
-            command: npx electron-builder --win zip --x64 --publish never
+            # 走 npm run dist:win：先 pack，再用仓库自带 rcedit 写小钠图标，最后打 zip
+            command: npm run dist:win
           - os: ubuntu-latest
             target: linux
             command: npx electron-builder --linux AppImage deb --x64 --publish never
