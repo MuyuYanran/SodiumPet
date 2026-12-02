@@ -165,9 +165,6 @@ export default function App(): React.ReactElement {
       d.moved = true
       document.getElementById('root')?.classList.add('dragging')
     }
-    if (cfg.eyeFollow) {
-      adapterRef.current?.lookAt?.(e.clientX + cfg.cropLeft, e.clientY + cfg.cropTop)
-    }
   }
 
   function endDrag(): void {
