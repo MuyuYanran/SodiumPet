@@ -32,16 +32,36 @@ import { ChatService } from './llm'
 import { chatEffect, suggestions } from '../shared/dialogue'
 
 // ---------------------------------------------------------------- 数据目录
-// 默认把「软件主体」放到 E:\SodiumPet，只有 Windows 临时/GPU 缓存留在 C 盘。
-// 沙箱里写不进去时，逐级回退，保证开发时也能跑。
+// 优先级（都能写才用，逐级回退）：
+//   1. SODIUM_PET_HOME 环境变量（想放哪个盘都行）
+//   2. 开发环境：E:\SodiumPet
+//   3. 升级用户：原来就有存档的目录（E:\SodiumPet 或 %APPDATA%\SodiumPet），避免升级后“丢档”
+//   4. 绿色版：exe 同目录（解压到哪，data / cache / skins 就生成在哪）
+//   5. 兜底：系统数据目录 → 开发目录
+function hasExistingSave(dir: string): boolean {
+  try {
+    return fs.existsSync(path.join(dir, 'data', 'profiles'))
+  } catch {
+    return false
+  }
+}
+
 function resolveHome(): string {
   const isWin = process.platform === 'win32'
+  const exeDir = isWin ? path.dirname(app.getPath('exe')) : ''
+  const appDataDir = path.join(app.getPath('appData'), 'SodiumPet')
+  const legacyWinDir = 'E:\\SodiumPet'
+
   const candidates = [
     process.env.SODIUM_PET_HOME,
-    // Windows 上沿用之前的固定目录；其他平台用系统标准数据目录
-    isWin ? 'E:\\SodiumPet' : '',
-    path.join(app.getPath('appData'), 'SodiumPet'),
-    isWin ? path.dirname(app.getPath('exe')) : '',
+    // 开发环境沿用固定目录
+    !app.isPackaged && isWin ? legacyWinDir : '',
+    // 老用户：原目录里已有存档就继续用
+    isWin && hasExistingSave(legacyWinDir) ? legacyWinDir : '',
+    hasExistingSave(appDataDir) ? appDataDir : '',
+    // 绿色版优先放在 exe 旁边
+    isWin && app.isPackaged ? exeDir : '',
+    appDataDir,
     path.join(app.getAppPath(), '.devdata')
   ].filter(Boolean) as string[]
 
@@ -2160,6 +2180,13 @@ function registerIpc(): void {
     fs.mkdirSync(dir, { recursive: true })
     void shell.openPath(dir)
   })
+
+  // 数据目录：设置里展示 + 一键打开
+  ipcMain.handle('pet:data:info', () => ({
+    home: HOME,
+    portable: process.platform === 'win32' && path.dirname(app.getPath('exe')) === HOME
+  }))
+  ipcMain.on('pet:data:open', () => void shell.openPath(HOME))
 
   ipcMain.handle('pet:kb:list', () => kb.list())
   ipcMain.handle('pet:kb:add', (_e, name: string) => {

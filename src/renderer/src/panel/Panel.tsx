@@ -142,6 +142,7 @@ function effectText(item: Item, flavor: Flavor): string {
 export default function Panel(): React.ReactElement {
   const [state, setState] = useState<PetSave | null>(null)
   const [cfg, setCfg] = useState<PetConfig | null>(null)
+  const [dataDir, setDataDir] = useState<{ home: string; portable: boolean } | null>(null)
   const initial = new URLSearchParams(location.search)
   const initialTab = initial.get('tab') || 'panel'
   const initialArg = initial.get('arg') || ''
@@ -195,6 +196,7 @@ export default function Panel(): React.ReactElement {
     const a = api()
     void a?.getState().then(setState)
     void a?.getConfig().then(setCfg)
+    void a?.dataInfo?.().then(setDataDir)
     const offState = a?.onState(setState)
     const offCfg = a?.onConfig(setCfg)
     void a?.getLlm().then(setLlm)
@@ -1053,6 +1055,10 @@ export default function Panel(): React.ReactElement {
                         onChange={(e) => void patchConfig({ clickThrough: e.target.checked })}
                       />
                     </div>
+                    <p className="tips">
+                      开了之后左键、右键都点不到她——想关掉：右键任务栏托盘里的小钠图标 →「打开面板」，
+                      再回到这里取消勾选（托盘菜单也能直接打开面板）。
+                    </p>
                     <label className="field">
                       <span>缩放等级</span>
                       <input
@@ -1322,12 +1328,33 @@ export default function Panel(): React.ReactElement {
                     </button>
                     <p className="tips">
                       把 Live2D 模型文件夹放进 skins 目录，3 秒内自动识别并生成预设。
+                      <br />
+                      导入失败大多是「文件夹套娃」：要选 <b>直接包含 model3.json 的那一层</b>，
+                      不要选它的上一层或上两层（比如解压出来是 <code>小钠/model/</code>，就选 <code>model</code>）。
                     </p>
                   </>
                 )}
 
                 {setSec === 'save' && (
                   <>
+                    <div className="field">
+                      <span>数据目录</span>
+                      <div
+                        className="row-sub"
+                        title={dataDir?.home ?? ''}
+                        style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      >
+                        {dataDir?.home ?? '加载中…'}
+                      </div>
+                      <button className="mini" onClick={() => api()?.openDataDir()}>
+                        打开
+                      </button>
+                    </div>
+                    <p className="tips">
+                      存档、图库、皮肤（skins）、缓存（cache）都在这个目录里。绿色版默认就放在 exe 同目录——
+                      解压到哪个盘，第一次运行就在那个盘里生成，不会跑去 C 盘。想换位置可以设环境变量
+                      SODIUM_PET_HOME。
+                    </p>
                     <div className="list">
                       {profiles.map((p) => (
                         <div className="row" key={p.id}>

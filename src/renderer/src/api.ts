@@ -1,4 +1,4 @@
-﻿import type { ActionResult, PetConfig, PetSave } from '../../shared/petState'
+import type { ActionResult, PetConfig, PetSave } from '../../shared/petState'
 import type { LlmConfig } from '../../shared/llm'
 import type { FileMeta, PhotoMeta } from '../../shared/media'
 
@@ -20,6 +20,8 @@ export interface PetApi {
   saveCalibration: (id: string, cal: unknown) => void
   setPanelTitle: (label: string) => void
   openStorage: () => void
+  dataInfo: () => Promise<{ home: string; portable: boolean }>
+  openDataDir: () => void
   openDetail: () => void
   setChatExpanded: (open: boolean) => void
   openEditor: () => void

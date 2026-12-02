@@ -21,6 +21,8 @@ export interface PetBridge {
   saveCalibration: (id: string, cal: unknown) => void
   setPanelTitle: (label: string) => void
   openStorage: () => void
+  dataInfo: () => Promise<{ home: string; portable: boolean }>
+  openDataDir: () => void
   openDetail: () => void
   setChatExpanded: (open: boolean) => void
   openEditor: () => void
@@ -136,6 +138,8 @@ contextBridge.exposeInMainWorld('pet', {
   saveCalibration: (id: string, cal: unknown) => ipcRenderer.invoke('pet:skin:calibrate', id, cal),
   setPanelTitle: (label: string) => ipcRenderer.send('pet:panel:title', label),
   openStorage: () => ipcRenderer.send('pet:storage:open'),
+  dataInfo: () => ipcRenderer.invoke('pet:data:info'),
+  openDataDir: () => ipcRenderer.send('pet:data:open'),
   openDetail: () => ipcRenderer.send('pet:detail:open'),
   setChatExpanded: (open: boolean) => ipcRenderer.send('pet:chat:expand', open),
   openEditor: () => ipcRenderer.send('pet:editor:open'),
