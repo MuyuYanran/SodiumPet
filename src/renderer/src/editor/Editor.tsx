@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { CATEGORY_LABEL, LEVEL_CAP_NORMAL, type Item, type JobDef } from '../../../shared/petState'
 import {
@@ -10,9 +10,10 @@ import {
   elementName,
   MAX_LEVEL,
   periodicCellColor,
+  periodicCellText,
   periodicKeyOf,
   periodicZoneList,
-  contrastText,
+  DEFAULT_CELL_TEXT,
   EMPTY_CELL_COLOR,
   defaultZoneOf,
   ZONE_LABEL,
@@ -63,13 +64,19 @@ export default function Editor(): React.ReactElement {
   const [renameSchemeText, setRenameSchemeText] = useState('')
   const [customDirty, setCustomDirty] = useState(false)
   const [pedZoneMode, setPedZoneMode] = useState(false)
+  const [rightTarget, setRightTarget] = useState<'bg' | 'text'>('bg')
   const [pedSel, setPedSel] = useState<number[]>([])
   const [newZoneName, setNewZoneName] = useState('')
   const [newZoneColor, setNewZoneColor] = useState('#7dd3fc')
   const [pedKey, setPedKey] = useState('')
-  const [colorTargets, setColorTargets] = useState<number[]>([])
-  const [colorZoneKey, setColorZoneKey] = useState('')
-  const colorInputRef = useRef<HTMLInputElement>(null)
+  const [picker, setPicker] = useState<{
+    x: number
+    y: number
+    targets: number[]
+    zoneKey: string
+    kind: 'bg' | 'text'
+    value: string
+  } | null>(null)
   const [tabIcons, setTabIcons] = useState<Record<string, string>>({})
   const [uiTab, setUiTab] = useState('feed')
 
@@ -245,23 +252,6 @@ export default function Editor(): React.ReactElement {
     setDraft(null)
   }
 
-  function newZone(): void {
-    const used = new Set(Object.keys(periodic.colors ?? {}))
-    for (const k of Object.keys(periodic.zoneNames ?? {})) used.add(k)
-    let n = 1
-    while (used.has('z' + n)) n++
-    const id = 'z' + n
-    const next: PeriodicStyle = {
-      ...periodic,
-      colors: { ...(periodic.colors ?? {}), [id]: '#9aa7bd' },
-      zoneNames: { ...(periodic.zoneNames ?? {}), [id]: '自定义 ' + n }
-    }
-    setPeriodic(next)
-    setPedMode('zone')
-    setPedKey(id)
-    setCustomDirty(true)
-  }
-
   function saveCatalogAll(patch: Record<string, unknown> = {}): void {
     void api()
       ?.saveCatalog({ items, jobs, levels: levelsMeta, periodic, periodicSchemes: schemes, ...patch })
@@ -339,36 +329,46 @@ export default function Editor(): React.ReactElement {
     saveCatalogAll({ periodicSchemes: next })
   }
 
-  /** 右键改色：只开一个原生取色器，选完再统一写回 */
-  function openColorPicker(targets: number[], zoneKey: string): void {
+  /** 右键：在鼠标位置弹一个小取色窗，改底色或文字色 */
+  function openPicker(x: number, y: number, targets: number[], zoneKey: string): void {
     if (!targets.length && !zoneKey) return
-    setColorTargets(targets)
-    setColorZoneKey(zoneKey)
-    const el = colorInputRef.current
-    if (!el) return
-    el.value = zoneKey
-      ? periodic.colors?.[zoneKey] ?? EMPTY_CELL_COLOR
-      : periodicCellColor({ z: targets[0] }, periodic)
-    try {
-      const picker = el as HTMLInputElement & { showPicker?: () => void }
-      if (typeof picker.showPicker === 'function') picker.showPicker()
-      else el.click()
-    } catch {
-      el.click()
+    const kind = rightTarget
+    let value = EMPTY_CELL_COLOR
+    if (kind === 'text') {
+      value = zoneKey
+        ? periodic.textColors?.[zoneKey] ?? DEFAULT_CELL_TEXT
+        : periodicCellText({ z: targets[0] }, periodic)
+    } else if (zoneKey) {
+      value = periodic.colors?.[zoneKey] ?? EMPTY_CELL_COLOR
+    } else {
+      value = periodicCellColor({ z: targets[0] }, periodic)
     }
+    setPicker({ x, y, targets, zoneKey, kind, value })
   }
 
   function applyPickedColor(color: string): void {
+    if (!picker) return
     setCustomDirty(true)
-    if (colorZoneKey) {
-      setPeriodic({ ...periodic, colors: { ...(periodic.colors ?? {}), [colorZoneKey]: color } })
-    } else if (colorTargets.length) {
+    const { zoneKey, targets, kind } = picker
+    if (kind === 'text') {
+      if (zoneKey) {
+        setPeriodic({
+          ...periodic,
+          textColors: { ...(periodic.textColors ?? {}), [zoneKey]: color }
+        })
+      } else {
+        const texts = { ...(periodic.cellTexts ?? {}) }
+        for (const z of targets) texts[z] = color
+        setPeriodic({ ...periodic, cellTexts: texts })
+      }
+    } else if (zoneKey) {
+      setPeriodic({ ...periodic, colors: { ...(periodic.colors ?? {}), [zoneKey]: color } })
+    } else {
       const cells = { ...(periodic.cellColors ?? {}) }
-      for (const z of colorTargets) cells[z] = color
+      for (const z of targets) cells[z] = color
       setPeriodic({ ...periodic, cellColors: cells })
     }
-    setColorTargets([])
-    setColorZoneKey('')
+    setPicker({ ...picker, value: color })
   }
 
   function toastBrief(msg: string): void {
@@ -380,16 +380,22 @@ export default function Editor(): React.ReactElement {
   function clearColors(): void {
     if (pedSel.length) {
       const cells = { ...(periodic.cellColors ?? {}) }
-      for (const z of pedSel) delete cells[z]
-      setPeriodic({ ...periodic, cellColors: cells })
+      const texts = { ...(periodic.cellTexts ?? {}) }
+      for (const z of pedSel) {
+        delete cells[z]
+        delete texts[z]
+      }
+      setPeriodic({ ...periodic, cellColors: cells, cellTexts: texts })
       setCustomDirty(true)
       toastBrief(`已清除 ${pedSel.length} 个格子的配色`)
       return
     }
     if (pedKey) {
       const colors = { ...(periodic.colors ?? {}) }
+      const texts = { ...(periodic.textColors ?? {}) }
       delete colors[pedKey]
-      setPeriodic({ ...periodic, colors })
+      delete texts[pedKey]
+      setPeriodic({ ...periodic, colors, textColors: texts })
       setCustomDirty(true)
       toastBrief(`已清除「${pedZoneRows.find((r) => r.id === pedKey)?.label ?? pedKey}」的配色`)
       return
@@ -730,46 +736,65 @@ export default function Editor(): React.ReactElement {
                   />
                   按分区改色（右键改整个分区）
                 </label>
-                <span className="tips">
-                  左键点格子选中元素，Ctrl / Cmd + 左键多选；<b>右键改色</b>，选中多个时一起改。
-                </span>
+                <label className="ped-toggle">
+                  右键改：
+                  <select
+                    className="text-input ped-small"
+                    value={rightTarget}
+                    onChange={(ev) => setRightTarget(ev.target.value as 'bg' | 'text')}
+                  >
+                    <option value="bg">底色</option>
+                    <option value="text">文字色</option>
+                  </select>
+                </label>
+                <span className="tips">左键点格子选中，Ctrl / Cmd + 左键多选；右键弹出取色窗口。</span>
               </div>
 
               <div className="ped-batch">
-                  <span className="ped-batch-count">已选 {pedSel.length} 个</span>
-                  <select
-                    className="text-input ped-small"
-                    value={pedKey}
-                    onChange={(ev) => {
-                      const v = ev.target.value
-                      setPedKey(v)
-                      if (v && pedSel.length) assignSelected(v)
-                    }}
-                  >
-                    <option value="">归入分区…</option>
-                    {pedZoneRows.map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.label}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="text-input ped-name"
-                    placeholder="新选区名字"
-                    value={newZoneName}
-                    onChange={(ev) => setNewZoneName(ev.target.value)}
-                  />
-                  <input
-                    type="color"
-                    value={newZoneColor}
-                    onChange={(ev) => setNewZoneColor(ev.target.value)}
-                  />
-                  <button className="mini" disabled={!pedSel.length} onClick={createZoneFromSelection}>
-                    新建选区并归入
-                  </button>
-                  <button className="mini" onClick={() => setPedSel([])}>
-                    清空选择
-                  </button>
+                <span className="ped-batch-count">
+                  {pedSel.length === 0
+                    ? '已选 0 个'
+                    : `已选 ${pedSel.length} 个：${pedSel
+                        .slice(0, 6)
+                        .map((z) => elementName(z))
+                        .join('、')}${pedSel.length > 6 ? '…' : ''}`}
+                </span>
+                <select
+                  className="text-input ped-small"
+                  value={pedKey}
+                  onChange={(ev) => {
+                    const v = ev.target.value
+                    setPedKey(v)
+                    if (v && pedSel.length) assignSelected(v)
+                  }}
+                >
+                  <option value="">归入分区…</option>
+                  {pedZoneRows.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="text-input ped-name"
+                  placeholder="新选区名字"
+                  value={newZoneName}
+                  onChange={(ev) => setNewZoneName(ev.target.value)}
+                />
+                <input
+                  type="color"
+                  value={newZoneColor}
+                  onChange={(ev) => setNewZoneColor(ev.target.value)}
+                />
+                <button className="mini" disabled={!pedSel.length} onClick={createZoneFromSelection}>
+                  新建选区并归入
+                </button>
+                <button className="mini" onClick={clearColors}>
+                  清除配色
+                </button>
+                <button className="mini" onClick={() => setPedSel([])}>
+                  清空选择
+                </button>
               </div>
 
               <div className="periodic-editor" style={{ background: periodic.bg ?? '#0e1420' }}>
@@ -786,7 +811,7 @@ export default function Editor(): React.ReactElement {
                         gridRow: row,
                         gridColumn: col,
                         background: colorFor,
-                        color: contrastText(colorFor)
+                        color: periodicCellText(el, periodic)
                       }}
                       title={el.z + ' ' + elementName(el.z) + ' · ' + key}
                       onClick={(ev) => {
@@ -802,7 +827,12 @@ export default function Editor(): React.ReactElement {
                       }}
                       onContextMenu={(ev) => {
                         ev.preventDefault()
-                        openColorPicker(pedSel.includes(el.z) ? pedSel : [el.z], pedZoneMode ? key : '')
+                        openPicker(
+                          ev.clientX,
+                          ev.clientY,
+                          pedSel.includes(el.z) ? pedSel : [el.z],
+                          pedZoneMode ? key : ''
+                        )
                       }}
                     >
                       <span className="ped-z">{el.z}</span>
@@ -811,35 +841,54 @@ export default function Editor(): React.ReactElement {
                   )
                 })}
               </div>
-              <input
-                ref={colorInputRef}
-                type="color"
-                className="ped-color-hidden"
-                onChange={(ev) => applyPickedColor(ev.target.value)}
-              />
 
-              <div className="ped-current">
-                <span>
-                  {pedSel.length === 0 ? '还没有选择元素' : `已选 ${pedSel.length} 个：`}
-                  {pedSel.length > 0 && (
-                    <b>
-                      {pedSel
-                        .slice(0, 8)
-                        .map((z) => elementName(z))
-                        .join('、')}
-                      {pedSel.length > 8 ? '…' : ''}
-                    </b>
-                  )}
-                </span>
-                <button className="mini" onClick={newZone}>
-                  新建分区
-                </button>
-                <button className="mini" onClick={clearColors}>
-                  清除配色
-                </button>
-              </div>
+              {picker && (
+                <div
+                  className="ped-picker"
+                  style={{
+                    left: Math.min(picker.x, Math.max(8, window.innerWidth - 250)),
+                    top: Math.min(picker.y, Math.max(8, window.innerHeight - 190))
+                  }}
+                  onContextMenu={(ev) => ev.preventDefault()}
+                >
+                  <div className="ped-picker-title">
+                    改{picker.kind === 'text' ? '文字色' : '底色'} ·{' '}
+                    {picker.zoneKey ? '整个分区' : `${picker.targets.length} 个元素`}
+                  </div>
+                  <input
+                    type="color"
+                    className="ped-picker-input"
+                    value={picker.value}
+                    onChange={(ev) => applyPickedColor(ev.target.value)}
+                  />
+                  <div className="ped-picker-swatches">
+                    {[
+                      '#e8352b',
+                      '#f6d64b',
+                      '#8bd24b',
+                      '#8fe0ea',
+                      '#f3b9e7',
+                      '#8b98ad',
+                      '#1f2937',
+                      '#ffffff'
+                    ].map((c) => (
+                      <button
+                        key={c}
+                        className="ped-swatch"
+                        style={{ background: c }}
+                        title={c}
+                        onClick={() => applyPickedColor(c)}
+                      />
+                    ))}
+                  </div>
+                  <button className="mini" onClick={() => setPicker(null)}>
+                    关闭
+                  </button>
+                </div>
+              )}
+
               <p className="tips">
-                清除配色：有选中格子就清选中那几个；没选中就清上面「归入分区」里选中的那个分区（清完是蓝灰底 + 黑字）。
+                清除配色：有选中格子就清选中那几个；没选中就清「归入分区」里选中的那个分区（清完是蓝灰底 + 黑字）。
               </p>
 
               <div className="periodic-colors">
@@ -893,6 +942,8 @@ export default function Editor(): React.ReactElement {
                 </>
               )}
 
+              {lvKind === 'chemistry' && (
+                <>
               <div className="section-title">我的配色方案</div>
               <div className="field">
                 <span>方案名</span>
@@ -954,6 +1005,8 @@ export default function Editor(): React.ReactElement {
               >
                 保存当前配色
               </button>
+                </>
+              )}
             </>
           )}
           {tab !== 'level' && !draft && <div className="empty">从左边选一个条目开始编辑</div>}

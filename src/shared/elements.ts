@@ -334,6 +334,10 @@ export interface PeriodicStyle {
   zoneOverrides?: Record<number, string>
   /** 自定义分区名：分区 id -> 名称 */
   zoneNames?: Record<string, string>
+  /** 单格文字色：元素序号 -> 颜色 */
+  cellTexts?: Record<number, string>
+  /** 分区文字色：分区 id -> 颜色 */
+  textColors?: Record<string, string>
   /** 底图背景色 */
   bg?: string
 }
@@ -361,17 +365,8 @@ export function periodicKeyOf(
 /** 清空配色后的默认底色（蓝灰） */
 export const EMPTY_CELL_COLOR = '#8b98ad'
 
-/** 依据底色亮度返回黑字或白字，保证任何底色下都能看清 */
-export function contrastText(hex: string): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim())
-  if (!m) return '#ffffff'
-  const n = parseInt(m[1], 16)
-  const r = (n >> 16) & 255
-  const g = (n >> 8) & 255
-  const b = n & 255
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-  return lum > 0.55 ? '#10141c' : '#ffffff'
-}
+/** 元素格子默认文字色：全表统一用这一个，避免有的黑有的白 */
+export const DEFAULT_CELL_TEXT = '#10141c'
 
 export function periodicCellColor(
   el: { z: number },
@@ -382,6 +377,14 @@ export function periodicCellColor(
   const key = periodicKeyOf(el, style)
   const colors = style.colors ?? {}
   return colors[key] ?? EMPTY_CELL_COLOR
+}
+
+/** 元素格子文字色：单格 > 所属分区 > 统一默认 */
+export function periodicCellText(el: { z: number }, style: PeriodicStyle): string {
+  const single = style.cellTexts?.[el.z]
+  if (single) return single
+  const colors = style.textColors ?? {}
+  return colors[periodicKeyOf(el, style)] ?? DEFAULT_CELL_TEXT
 }
 
 /** 编辑器用：列出当前方案里的所有分区（含自定义分区） */

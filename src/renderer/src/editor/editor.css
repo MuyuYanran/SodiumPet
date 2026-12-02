@@ -473,3 +473,56 @@ body,
   flex: none;
   min-height: 96px;
 }
+
+/* 右键取色小窗 */
+.ped-picker {
+  position: fixed;
+  z-index: 60;
+  width: 226px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid #2b3648;
+  background: #131a27;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.ped-picker-title {
+  font-size: 12px;
+  color: #cfd9e8;
+}
+
+.ped-picker-input {
+  width: 100%;
+  height: 34px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ped-picker-swatches {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ped-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  padding: 0;
+}
+
+[data-theme='day'] .ped-picker {
+  background: #ffffff;
+  border-color: #cfd8e6;
+}
+
+[data-theme='day'] .ped-picker-title {
+  color: #33415a;
+}
