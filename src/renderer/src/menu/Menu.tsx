@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { iconUrl } from '../ui/iconUrl'
 import type { PetSave } from '../../../shared/petState'
@@ -10,7 +10,7 @@ interface SubItem {
   label: string
   tab?: string
   arg?: string
-  action?: 'sleep' | 'storage' | 'editor' | 'music'
+  action?: 'sleep' | 'storage' | 'editor' | 'music' | 'quit'
 }
 
 const CATS: Array<{ id: Cat; label: string }> = [
@@ -88,7 +88,8 @@ export default function Menu(): React.ReactElement {
       { label: '角色 · Live2D', tab: 'settings', arg: 'skin' },
       { label: '图库', tab: 'photos' },
       { label: '资料库', action: 'storage' },
-      { label: '编辑模式', action: 'editor' }
+      { label: '编辑模式', action: 'editor' },
+      { label: '退出桌宠', action: 'quit' }
     ]
   }
 
@@ -108,6 +109,10 @@ export default function Menu(): React.ReactElement {
     }
     if (item.action === 'music') {
       api()?.openMusic()
+      return
+    }
+    if (item.action === 'quit') {
+      api()?.quit()
       return
     }
     if (item.tab) api()?.openPanelAt(item.tab, item.arg)

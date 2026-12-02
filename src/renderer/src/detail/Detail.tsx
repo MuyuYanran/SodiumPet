@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { ITEMS, JOBS, expProgress, jobMaxMult, levelOf } from '../../../shared/petState'
 import type { PetSave } from '../../../shared/petState'
@@ -17,10 +17,9 @@ import {
   periodicCellColor,
   periodicZoneList,
   PERIODIC_PRESETS,
-  type PeriodicPreset,
   type PeriodicStyle
 } from '../../../shared/elements'
-import { getCatalogLevels, type CatalogLevels } from '../../../shared/catalog'
+import { getCatalogLevels, type CatalogLevels, type SavedPeriodicScheme } from '../../../shared/catalog'
 import { FLAVOR_LABELS, NORMAL_ITEM_NAMES, NORMAL_JOB_NAMES, type Flavor } from '../../../shared/flavor'
 import { Icon } from '../ui/Icon'
 import '../panel/panel.css'
@@ -69,7 +68,7 @@ export default function Detail(): React.ReactElement {
   const [normalSel, setNormalSel] = useState(1)
   const [lvMode, setLvMode] = useState<'auto' | 'chemistry' | 'normal'>('auto')
   const [periodic, setPeriodic] = useState<PeriodicStyle>(DEFAULT_PERIODIC_STYLE)
-  const [customPresets, setCustomPresets] = useState<PeriodicPreset[]>([])
+  const [schemes, setSchemes] = useState<SavedPeriodicScheme[]>([])
   const [toast, setToast] = useState('')
 
   useEffect(() => {
@@ -86,10 +85,9 @@ export default function Detail(): React.ReactElement {
     void a?.getCatalog().then((cat) => {
       try {
         setLevels(((cat as { levels?: CatalogLevels }).levels ?? {}) as CatalogLevels)
-        const catPeriodic = (cat as { periodic?: PeriodicStyle & { presets?: PeriodicPreset[] } })
-          .periodic
+        const catPeriodic = (cat as { periodic?: PeriodicStyle }).periodic
         setPeriodic((catPeriodic ?? DEFAULT_PERIODIC_STYLE) as PeriodicStyle)
-        setCustomPresets(catPeriodic?.presets ?? [])
+        setSchemes((cat as { periodicSchemes?: SavedPeriodicScheme[] }).periodicSchemes ?? [])
       } catch {
         setLevels({})
       }
@@ -321,12 +319,10 @@ export default function Detail(): React.ReactElement {
                 ps.scheme === periodic.scheme &&
                 JSON.stringify(ps.colors) === JSON.stringify(periodic.colors ?? {})
             ) &&
-              customPresets.every(
-                (ps) =>
-                  ps.scheme !== periodic.scheme ||
-                  JSON.stringify(ps.colors) !== JSON.stringify(periodic.colors ?? {})
-              ) && <span className="preset-custom-tag">当前：自定义</span>}
-            {[...PERIODIC_PRESETS, ...customPresets].map((ps) => (
+              schemes.every((s) => JSON.stringify(s.style) !== JSON.stringify(periodic)) && (
+                <span className="preset-custom-tag">当前：自定义</span>
+              )}
+            {PERIODIC_PRESETS.map((ps) => (
               <button
                 key={ps.id}
                 className={
@@ -341,6 +337,15 @@ export default function Detail(): React.ReactElement {
                 }
               >
                 {ps.name}
+              </button>
+            ))}
+            {schemes.map((s) => (
+              <button
+                key={s.id}
+                className={'set-tab' + (JSON.stringify(s.style) === JSON.stringify(periodic) ? ' on' : '')}
+                onClick={() => setPeriodic(JSON.parse(JSON.stringify(s.style)) as PeriodicStyle)}
+              >
+                {s.name}
               </button>
             ))}
           </div>

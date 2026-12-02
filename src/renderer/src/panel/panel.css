@@ -1429,3 +1429,11 @@
   margin-right: 4px;
   vertical-align: -3px;
 }
+
+/* 人设卡操作按钮：整行铺开，不参与 92px/1fr 的网格分配 */
+.persona-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

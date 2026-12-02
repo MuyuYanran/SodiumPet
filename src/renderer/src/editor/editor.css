@@ -409,3 +409,32 @@ body,
   align-items: center;
   gap: 6px;
 }
+
+/* 批量选区：多选中的格子加一圈亮边 */
+.ped-cell.sel {
+  outline: 2px solid #ffe066;
+  outline-offset: -2px;
+  box-shadow: 0 0 0 2px #10141c inset;
+}
+
+.ped-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+  padding: 8px 10px;
+  border: 1px dashed #3a475e;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.ped-batch-count {
+  font-size: 12px;
+  color: #ffe066;
+}
+
+[data-theme='day'] .ped-batch {
+  border-color: #c3cede;
+  background: #f4f7fb;
+}

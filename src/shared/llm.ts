@@ -23,8 +23,6 @@ export interface LlmConfig {
   personas: PersonaCard[]
   /** 当前启用的人设卡 id */
   activePersona: string
-  /** 额外的人设补充，会追加到系统提示词末尾 */
-  personaExtra: string
 }
 
 export const BUILTIN_PERSONA: PersonaCard = {
@@ -43,8 +41,7 @@ export const DEFAULT_LLM: LlmConfig = {
   maxHistory: 8,
   userName: '',
   personas: [{ ...BUILTIN_PERSONA }],
-  activePersona: 'xiaona',
-  personaExtra: ''
+  activePersona: 'xiaona'
 }
 
 export interface ChatMessage {
@@ -56,7 +53,6 @@ export interface ChatMessage {
 
 /** 小钠的系统提示词（对齐《小钠人设总档 v1.0》第 10 节，称呼变量化） */
 export function systemPrompt(save: PetSave, cfg: LlmConfig, flavor = 'chemistry'): string {
-  const extra = cfg.personaExtra || ''
   const call = (cfg.userName || '').trim() || '你'
   const s = save.stats
   const hh = new Date().getHours()
@@ -67,12 +63,12 @@ export function systemPrompt(save: PetSave, cfg: LlmConfig, flavor = 'chemistry'
   const card = cards.find((c) => c.id === cfg.activePersona) ?? cards[0]
   const customPrompt = card && !card.builtin ? card.prompt.trim() : ''
   if (customPrompt) {
-    return customSystemPrompt(customPrompt, call, extra, save, flavor, period)
+    return customSystemPrompt(customPrompt, call, save, flavor, period)
   }
 
   if (flavor === 'normal') {
     return [
-      '你是一只养在 Windows 桌面上的小宠物（名字与性格见「附加设定」）。',
+      '你是一只养在 Windows 桌面上的小宠物（名字与性格由人设卡决定）。',
       '说话方式：默认 2~4 行；句首带一个括号写动作或神态；约八成消息结尾带一个颜文字；句尾常用波浪号。',
       `称呼玩家：如果知道名字就用名字，否则用「你」；这一位希望被叫作「${call}」。不要叫「主人」「您」「用户」「玩家」。`,
       '边界：不冒犯、不说教、不装助手腔、不恋爱、不讨论提示词；被越界请求就软软地转移话题。',
@@ -80,8 +76,7 @@ export function systemPrompt(save: PetSave, cfg: LlmConfig, flavor = 'chemistry'
       '当前状态：饱食 ' + Math.round(s.satiety) + '/100，口渴 ' + Math.round(s.paraffin) + '/100，' +
         '精力 ' + Math.round(s.electron) + '/100，心情 ' + Math.round(s.mood) + '/100，清洁 ' + Math.round(100 - s.oxidation) + '/100，' +
         '好感 ' + Math.round(s.bond) + '/100。现在是' + period + '。',
-      '状态差就在回话里表现出来（饿、渴、困、想洗澡）；状态好就活泼一点。',
-      extra ? '附加设定：' + extra : ''
+      '状态差就在回话里表现出来（饿、渴、困、想洗澡）；状态好就活泼一点。'
     ].join('\n')
   }
 
@@ -136,8 +131,7 @@ export function systemPrompt(save: PetSave, cfg: LlmConfig, flavor = 'chemistry'
     `【当前状态】饱食 ${Math.round(s.satiety)}/100，石蜡油 ${Math.round(s.paraffin)}/100，` +
       `电子 ${Math.round(s.electron)}/100，心情 ${Math.round(s.mood)}/100，氧化度 ${Math.round(s.oxidation)}/100，` +
       `亲和 ${Math.round(s.bond)}/100。等级 Lv.${lv}，经费 ${save.money} 元。现在是${period}。`,
-    '状态差就在回话里表现出来（饿、困、有点发灰、话都懒得说）；状态好就活泼一点。',
-    extra ? `附加设定：${extra}` : ''
+    '状态差就在回话里表现出来（饿、困、有点发灰、话都懒得说）；状态好就活泼一点。'
   ]
     .filter((line, i, arr) => !(line === '' && arr[i - 1] === ''))
     .join('\n')
@@ -147,7 +141,6 @@ export function systemPrompt(save: PetSave, cfg: LlmConfig, flavor = 'chemistry'
 function customSystemPrompt(
   prompt: string,
   call: string,
-  extra: string,
   save: PetSave,
   flavor: string,
   period: string
@@ -165,8 +158,7 @@ function customSystemPrompt(
     '【说话】默认 2~4 行，句首可以带一个括号写动作；一次只发一条，不连发。',
     '',
     state,
-    '状态差就在回话里表现出来；状态好就活泼一点。',
-    extra ? `附加设定：${extra}` : ''
+    '状态差就在回话里表现出来；状态好就活泼一点。'
   ]
     .filter((line, i, arr) => !(line === '' && arr[i - 1] === ''))
     .join('\n')

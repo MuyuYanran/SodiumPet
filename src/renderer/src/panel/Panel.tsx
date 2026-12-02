@@ -1523,6 +1523,16 @@ export default function Panel(): React.ReactElement {
                                 </select>
                               </div>
                               <div className="field">
+                                <span>怎么称呼你</span>
+                                <input
+                                  className="text-input"
+                                  value={llm.userName}
+                                  placeholder="例如：阿明 / 姐姐 / 老板（留空就叫「你」）"
+                                  onChange={(e) => setLlm({ ...llm, userName: e.target.value })}
+                                />
+                              </div>
+                              <div className="field">
+                                <div className="persona-actions">
                                 <button
                                   className="mini"
                                   onClick={() => {
@@ -1562,6 +1572,7 @@ export default function Panel(): React.ReactElement {
                                 >
                                   删除
                                 </button>
+                                </div>
                               </div>
                               {personaRenaming && !card?.builtin && (
                                 <div className="field">
@@ -1669,25 +1680,6 @@ export default function Panel(): React.ReactElement {
                           />
                           <b className="set-value">{llm.temperature.toFixed(2)}</b>
                         </label>
-                        <label className="field">
-                          <span>怎么称呼你</span>
-                          <input
-                            className="text-input"
-                            value={llm.userName}
-                            placeholder="例如：阿明 / 姐姐 / 老板（留空就叫「你」）"
-                            onChange={(e) => setLlm({ ...llm, userName: e.target.value })}
-                          />
-                        </label>
-                        <label className="field">
-                          <span>人设补充</span>
-                          <textarea
-                            className="text-area"
-                            rows={3}
-                            value={llm.personaExtra}
-                            placeholder="例如：今天刚考完试，有点累；最喜欢石蜡油的味道"
-                            onChange={(e) => setLlm({ ...llm, personaExtra: e.target.value })}
-                          />
-                        </label>
                         <button
                           className="mini wide"
                           onClick={() => {
@@ -1698,8 +1690,7 @@ export default function Panel(): React.ReactElement {
                               model: llm.model,
                               temperature: llm.temperature,
                               enabled: llm.enabled,
-                              userName: llm.userName.trim(),
-                              personaExtra: llm.personaExtra
+                              userName: llm.userName.trim()
                             }
                             if (dirty) patch.apiKey = llm.apiKey
                             void api()
