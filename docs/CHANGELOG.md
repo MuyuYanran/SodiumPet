@@ -1,5 +1,17 @@
 # 变更记录
 
+## v0.1.4（升级 Electron 45，修复新系统启动崩溃）
+
+**崩溃修复**
+- 有用户反馈：v0.1.2 在 Windows 11 26H2（build 26300.9974）上启动即崩——退出码 `0x80000003`，
+  加 `--no-sandbox` 后报 `crashpad_client_win.cc(868) not connected` 并退出 `-36861`，`data` 目录都不会生成
+- 同一份 `app.asar` 套到 Electron 45 运行时完全正常 → 定位为 **Electron 33（Chromium 130）与新版本 Windows 的兼容问题**
+- 升级 `electron` 33.4.11 → **45.6.0**；Electron 45 要求 Node ≥ 22.12，CI 的 `node-version` 从 20 提到 22
+
+**回归验证**
+- 本机（Win11 24H2 / 26100）实测：Live2D 渲染、透明置顶窗口、托盘、IPC、设置各页、编辑器均正常
+- 打包链路不变：`npm run pack` 自动写小钠图标，`npm run dist:win` 出 win64.zip
+
 ## v0.1.3（绿色版数据目录 / 引导提示）
 
 **数据目录改成「绿色版」语义**

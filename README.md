@@ -25,9 +25,9 @@
 > ⚠️ **不要点仓库右上角的 "Code → Download ZIP"**：那是**源代码**，里面没有 exe（`out/`、`release/` 都不入库）。要能直接运行的版本，请从 **Releases** 下载。
 
 - **GitHub（推荐）**：<https://github.com/Tian-XiaRi/SodiumPet/releases/latest>
-  - 下载 `SodiumPet-0.1.3-win64.zip` → 解压 → 双击里面的 `SodiumPet.exe`
+  - 下载 `SodiumPet-0.1.4-win64.zip` → 解压 → 双击里面的 `SodiumPet.exe`
 - **Gitee 国内镜像**：<https://gitee.com/TianXiaRi/sodium-pet/releases>
-  - 下载 `SodiumPet-0.1.3-win64.7z.001` 和 `.002` **两个分卷**（单个附件限 100MB）→ 放在同一个文件夹 → 用 [7-Zip](https://www.7-zip.org/) 右键 `.001` → 解压 → 双击 `SodiumPet.exe`
+  - 下载 `SodiumPet-0.1.4-win64.7z.001` 和 `.002` **两个分卷**（单个附件限 100MB）→ 放在同一个文件夹 → 用 [7-Zip](https://www.7-zip.org/) 右键 `.001` → 解压 → 双击 `SodiumPet.exe`
 
 运行环境：Windows 10/11 x64。首次启动若弹出 SmartScreen「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」（未做代码签名，正常现象）。
 
@@ -120,12 +120,12 @@ MIT（第三方资源除外，详见 NOTICE）
 npm ci
 npm run build
 
-npm run dist:win     # Windows：release/SodiumPet-0.1.3-win64.zip
+npm run dist:win     # Windows：release/SodiumPet-0.1.4-win64.zip
 npm run dist:linux   # Linux：AppImage + deb（需在 Linux 上执行）
 npm run dist:mac     # macOS：dmg + zip（需在 macOS 上执行）
 ```
 
-打 tag（如 `v0.1.3`）推送到 GitHub 会触发 `.github/workflows/release.yml`，自动构建三平台产物并附到 Release。
+打 tag（如 `v0.1.4`）推送到 GitHub 会触发 `.github/workflows/release.yml`，自动构建三平台产物并附到 Release。
 
 > Linux 桌面（尤其 Wayland 透明窗口、KWin 全局光标）建议优先使用社区移植版：
 > <https://git.hinomori-minori.com/deepseek/SodiumPet>
