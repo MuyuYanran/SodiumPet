@@ -35,7 +35,7 @@ import {
   type Flavor
 } from '../../../shared/flavor'
 import type { FileMeta, PhotoMeta } from '../../../shared/media'
-import { DEFAULT_LLM, type LlmConfig } from '../../../shared/llm'
+import { DEFAULT_LLM, type LlmConfig, type PersonaCard } from '../../../shared/llm'
 import './panel.css'
 
 const ORDER: StatKey[] = ['satiety', 'paraffin', 'electron', 'mood', 'oxidation', 'bond']
@@ -188,6 +188,9 @@ export default function Panel(): React.ReactElement {
   const [birthdayDraft, setBirthdayDraft] = useState('')
   const [renameSkinId, setRenameSkinId] = useState('')
   const [renameText, setRenameText] = useState('')
+  const [personaRenaming, setPersonaRenaming] = useState(false)
+  const [personaRenameText, setPersonaRenameText] = useState('')
+  const [quitConfirm, setQuitConfirm] = useState(false)
 
   useEffect(() => {
     const a = api()
@@ -986,15 +989,31 @@ export default function Panel(): React.ReactElement {
                 value={setQuery}
                 onChange={(e) => setSetQuery(e.target.value)}
               />
-              {SET_SECTIONS.filter((s) => !setQuery || s.label.includes(setQuery)).map((s) => (
-                <button
-                  key={s.id}
-                  className={'side-item' + (setSec === s.id ? ' on' : '')}
-                  onClick={() => setSetSec(s.id)}
-                >
-                  {s.label}
-                </button>
-              ))}
+              <div className="side-list">
+                {SET_SECTIONS.filter((s) => !setQuery || s.label.includes(setQuery)).map((s) => (
+                  <button
+                    key={s.id}
+                    className={'side-item' + (setSec === s.id ? ' on' : '')}
+                    onClick={() => setSetSec(s.id)}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                className={'side-item side-quit' + (quitConfirm ? ' on' : '')}
+                title="退出小钠桌宠"
+                onClick={() => {
+                  if (!quitConfirm) {
+                    setQuitConfirm(true)
+                    window.setTimeout(() => setQuitConfirm(false), 3000)
+                    return
+                  }
+                  api()?.quit()
+                }}
+              >
+                {quitConfirm ? '再点一次确认退出' : '⏻ 退出桌宠'}
+              </button>
             </aside>
 
             <div className="settings-main">
@@ -1476,6 +1495,142 @@ export default function Panel(): React.ReactElement {
                   <>
                     {llm && (
                       <>
+                        {(() => {
+                          const cards = llm.personas ?? []
+                          const card = cards.find((p) => p.id === llm.activePersona) ?? cards[0]
+                          const persist = (personas: PersonaCard[], activePersona: string): void => {
+                            setLlm({ ...llm, personas, activePersona })
+                            void api()?.setLlm({ personas, activePersona }).then((r) => setLlm(r))
+                          }
+                          return (
+                            <>
+                              <div className="section-title">人设卡</div>
+                              <div className="field">
+                                <span>当前人设</span>
+                                <select
+                                  className="text-input"
+                                  value={card?.id ?? ''}
+                                  onChange={(e) => {
+                                    persist(cards, e.target.value)
+                                    setPersonaRenaming(false)
+                                  }}
+                                >
+                                  {cards.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="field">
+                                <button
+                                  className="mini"
+                                  onClick={() => {
+                                    const id = 'p' + Date.now().toString(36)
+                                    const created: PersonaCard = {
+                                      id,
+                                      name: '新人设 ' + cards.length,
+                                      prompt:
+                                        '你是「（角色名）」，……（在这里写她的身份、性格、说话方式）\n\n' +
+                                        '【说话】默认 2~4 行，句首带一个括号写动作；约八成消息结尾一个颜文字；一次只发一条。\n' +
+                                        '【不要】说教、装助手、写 Markdown、把回答写成科普。'
+                                    }
+                                    persist([...cards, created], id)
+                                  }}
+                                >
+                                  新建
+                                </button>
+                                <button
+                                  className="mini"
+                                  disabled={!!card?.builtin}
+                                  onClick={() => {
+                                    setPersonaRenameText(card?.name ?? '')
+                                    setPersonaRenaming(true)
+                                  }}
+                                >
+                                  重命名
+                                </button>
+                                <button
+                                  className="mini"
+                                  disabled={!!card?.builtin || cards.length <= 1}
+                                  onClick={() => {
+                                    const rest = cards.filter((p) => p.id !== card?.id)
+                                    if (rest.length === 0) return
+                                    persist(rest, rest[0].id)
+                                    setPersonaRenaming(false)
+                                  }}
+                                >
+                                  删除
+                                </button>
+                              </div>
+                              {personaRenaming && !card?.builtin && (
+                                <div className="field">
+                                  <span>新名字</span>
+                                  <input
+                                    className="text-input"
+                                    value={personaRenameText}
+                                    onChange={(e) => setPersonaRenameText(e.target.value)}
+                                  />
+                                  <button
+                                    className="mini"
+                                    onClick={() => {
+                                      const nm = personaRenameText.trim()
+                                      if (!nm) return
+                                      persist(
+                                        cards.map((p) => (p.id === card?.id ? { ...p, name: nm } : p)),
+                                        card?.id ?? ''
+                                      )
+                                      setPersonaRenaming(false)
+                                    }}
+                                  >
+                                    确定
+                                  </button>
+                                  <button className="mini" onClick={() => setPersonaRenaming(false)}>
+                                    取消
+                                  </button>
+                                </div>
+                              )}
+                              {card && !card.builtin ? (
+                                <>
+                                  <label className="field">
+                                    <span>人设内容</span>
+                                    <textarea
+                                      className="text-area"
+                                      rows={9}
+                                      value={card.prompt}
+                                      placeholder="整段替换系统提示词……"
+                                      onChange={(e) => {
+                                        const personas = cards.map((p) =>
+                                          p.id === card.id ? { ...p, prompt: e.target.value } : p
+                                        )
+                                        setLlm({ ...llm, personas })
+                                      }}
+                                    />
+                                  </label>
+                                  <button
+                                    className="mini wide"
+                                    onClick={() => {
+                                      void api()?.setLlm({ personas: cards }).then((r) => {
+                                        setLlm(r)
+                                        setToast('人设卡已保存')
+                                        window.setTimeout(() => setToast(''), 1500)
+                                      })
+                                    }}
+                                  >
+                                    保存人设卡
+                                  </button>
+                                  <p className="tips">
+                                    这段会整段替换系统提示词（不再叠加小钠风格）；切换人设卡会清空当前对话上下文。
+                                  </p>
+                                </>
+                              ) : (
+                                <p className="tips">
+                                  内置「小钠」人设由代码维护，只读；点「新建」写一份自己的，切换后立即生效。
+                                </p>
+                              )}
+                            </>
+                          )
+                        })()}
                         <label className="field">
                           <span>接口地址</span>
                           <input

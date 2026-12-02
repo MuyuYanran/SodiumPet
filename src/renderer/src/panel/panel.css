@@ -940,6 +940,30 @@
   font-weight: 600;
 }
 
+.side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.side-quit {
+  margin-top: 6px;
+  flex-shrink: 0;
+  color: #ff9a9a;
+}
+
+.side-quit:hover {
+  background: #3a1d22;
+}
+
+.side-quit.on {
+  background: #d94b4b;
+  color: #fff;
+}
+
 .store-main {
   flex: 1;
   min-width: 0;

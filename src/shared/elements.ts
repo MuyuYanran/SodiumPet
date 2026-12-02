@@ -148,7 +148,9 @@ export const ELEMENTS: ElementInfo[] = Array.from({ length: 118 }, (_, i) => {
 export const MAX_LEVEL = ELEMENTS.length
 
 export function elementOf(level: number): ElementInfo {
-  const idx = Math.min(Math.max(level, 1), MAX_LEVEL) - 1
+  // NaN / undefined 一律按 1 处理，避免上层拿到 undefined 再炸掉整页
+  const lv = Number.isFinite(level) ? level : 1
+  const idx = Math.min(Math.max(lv, 1), MAX_LEVEL) - 1
   return ELEMENTS[idx]
 }
 

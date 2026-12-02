@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { CATEGORY_LABEL, LEVEL_CAP_NORMAL, type Item, type JobDef } from '../../../shared/petState'
 import {
@@ -576,7 +576,16 @@ export default function Editor(): React.ReactElement {
                 </button>
                 <button
                   className={'chip' + (pedMode === 'cell' ? ' on' : '')}
-                  onClick={() => setPedMode('cell')}
+                  onClick={() => {
+                    // 切到单格模式时 pedKey 可能还是分区 id（'s'/'p'…），
+                    // 直接 Number('s') 会得到 NaN，渲染 elementName(NaN) 会把整页打崩
+                    const z = Number(pedKey)
+                    if (!Number.isInteger(z) || z < 1 || z > 118) {
+                      const lv = Number(lvKey)
+                      setPedKey(String(Number.isInteger(lv) && lv >= 1 && lv <= 118 ? lv : 11))
+                    }
+                    setPedMode('cell')
+                  }}
                 >
                   单格改色
                 </button>

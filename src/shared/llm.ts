@@ -1,6 +1,15 @@
 import type { PetSave } from './petState'
 import { levelOf } from './petState'
 
+export interface PersonaCard {
+  id: string
+  name: string
+  /** 人设正文；内置卡留空，表示使用代码里的「小钠」提示词 */
+  prompt: string
+  /** 内置卡：不可改名、不可删除 */
+  builtin?: boolean
+}
+
 export interface LlmConfig {
   enabled: boolean
   baseUrl: string
@@ -10,8 +19,19 @@ export interface LlmConfig {
   maxHistory: number
   /** 使用者希望被怎么称呼；留空则统一叫「你」 */
   userName: string
+  /** 人设卡列表 */
+  personas: PersonaCard[]
+  /** 当前启用的人设卡 id */
+  activePersona: string
   /** 额外的人设补充，会追加到系统提示词末尾 */
   personaExtra: string
+}
+
+export const BUILTIN_PERSONA: PersonaCard = {
+  id: 'xiaona',
+  name: '小钠（内置）',
+  prompt: '',
+  builtin: true
 }
 
 export const DEFAULT_LLM: LlmConfig = {
@@ -22,6 +42,8 @@ export const DEFAULT_LLM: LlmConfig = {
   temperature: 0.9,
   maxHistory: 8,
   userName: '',
+  personas: [{ ...BUILTIN_PERSONA }],
+  activePersona: 'xiaona',
   personaExtra: ''
 }
 
@@ -40,6 +62,13 @@ export function systemPrompt(save: PetSave, cfg: LlmConfig, flavor = 'chemistry'
   const hh = new Date().getHours()
   const period =
     hh < 5 ? '深夜' : hh < 9 ? '早上' : hh < 12 ? '上午' : hh < 14 ? '中午' : hh < 18 ? '下午' : '晚上'
+
+  const cards = cfg.personas ?? []
+  const card = cards.find((c) => c.id === cfg.activePersona) ?? cards[0]
+  const customPrompt = card && !card.builtin ? card.prompt.trim() : ''
+  if (customPrompt) {
+    return customSystemPrompt(customPrompt, call, extra, save, flavor, period)
+  }
 
   if (flavor === 'normal') {
     return [
@@ -108,6 +137,35 @@ export function systemPrompt(save: PetSave, cfg: LlmConfig, flavor = 'chemistry'
       `电子 ${Math.round(s.electron)}/100，心情 ${Math.round(s.mood)}/100，氧化度 ${Math.round(s.oxidation)}/100，` +
       `亲和 ${Math.round(s.bond)}/100。等级 Lv.${lv}，经费 ${save.money} 元。现在是${period}。`,
     '状态差就在回话里表现出来（饿、困、有点发灰、话都懒得说）；状态好就活泼一点。',
+    extra ? `附加设定：${extra}` : ''
+  ]
+    .filter((line, i, arr) => !(line === '' && arr[i - 1] === ''))
+    .join('\n')
+}
+
+/** 自定义人设卡：整段替换系统提示词，只补称呼、边界与当前状态 */
+function customSystemPrompt(
+  prompt: string,
+  call: string,
+  extra: string,
+  save: PetSave,
+  flavor: string,
+  period: string
+): string {
+  const s = save.stats
+  const state =
+    flavor === 'normal'
+      ? `当前状态：饱食 ${Math.round(s.satiety)}/100，口渴 ${Math.round(s.paraffin)}/100，精力 ${Math.round(s.electron)}/100，心情 ${Math.round(s.mood)}/100，清洁 ${Math.round(100 - s.oxidation)}/100，好感 ${Math.round(s.bond)}/100。现在是${period}。`
+      : `当前状态：饱食度 ${Math.round(s.satiety)}/100，石蜡油 ${Math.round(s.paraffin)}/100，电子数 ${Math.round(s.electron)}/100，心情 ${Math.round(s.mood)}/100，氧化度 ${Math.round(s.oxidation)}/100，亲和度 ${Math.round(s.bond)}/100。等级 Lv.${levelOf(save.exp)}，经费 ${save.money} 元。现在是${period}。`
+  return [
+    prompt,
+    '',
+    `【称呼】对方希望你叫他「${call}」；只用这一个称呼，不要叫「主人」「您」「用户」「玩家」，也不要自己发明新昵称。`,
+    '【边界】不冒犯任何人；不谈恋爱、不写擦边；不装助手腔、不做资料总结；不写 Markdown 标题和列表，不把回答写成科普。',
+    '【说话】默认 2~4 行，句首可以带一个括号写动作；一次只发一条，不连发。',
+    '',
+    state,
+    '状态差就在回话里表现出来；状态好就活泼一点。',
     extra ? `附加设定：${extra}` : ''
   ]
     .filter((line, i, arr) => !(line === '' && arr[i - 1] === ''))

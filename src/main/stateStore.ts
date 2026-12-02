@@ -1,4 +1,4 @@
-﻿import * as fs from 'node:fs'
+import * as fs from 'node:fs'
 import * as path from 'node:path'
 import {
   DEFAULT_CONFIG,
@@ -14,7 +14,7 @@ import {
   type PetConfig,
   type PetSave
 } from '../shared/petState'
-import { DEFAULT_LLM, type LlmConfig } from '../shared/llm'
+import { DEFAULT_LLM, BUILTIN_PERSONA, type LlmConfig } from '../shared/llm'
 import { ACHIEVEMENTS } from '../shared/achievements'
 import { presetsFor, type PresetDialogue } from '../shared/dialogue'
 
@@ -77,10 +77,18 @@ export class StateStore {
   private loadLlm(): LlmConfig {
     try {
       const raw = fs.readFileSync(this.llmFile, 'utf8')
-      return { ...DEFAULT_LLM, ...(JSON.parse(raw) as Partial<LlmConfig>) }
+      return this.normalizeLlm({ ...DEFAULT_LLM, ...(JSON.parse(raw) as Partial<LlmConfig>) })
     } catch {
-      return { ...DEFAULT_LLM }
+      return this.normalizeLlm({ ...DEFAULT_LLM })
     }
+  }
+
+  /** 兼容旧 llm.json：补齐 personas，并保证 activePersona 指向存在的卡 */
+  private normalizeLlm(cfg: LlmConfig): LlmConfig {
+    const cards = Array.isArray(cfg.personas) ? cfg.personas.filter((p) => p && p.id) : []
+    if (!cards.some((p) => p.builtin)) cards.unshift({ ...BUILTIN_PERSONA })
+    const active = cards.some((p) => p.id === cfg.activePersona) ? cfg.activePersona : cards[0].id
+    return { ...cfg, personas: cards, activePersona: active }
   }
 
   getLlm(): LlmConfig {

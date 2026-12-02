@@ -1,4 +1,4 @@
-﻿import {
+import {
   app,
   BrowserWindow,
   Tray,
@@ -1786,7 +1786,13 @@ function registerIpc(): void {
   })
   ipcMain.handle('pet:bubble:current', () => currentBubble)
   ipcMain.handle('pet:llm:get', () => store.maskedLlm())
-  ipcMain.handle('pet:llm:set', (_e, patch: Record<string, unknown>) => store.setLlm(patch as never))
+  ipcMain.handle('pet:llm:set', (_e, patch: Record<string, unknown>) => {
+    const before = store.getLlm().activePersona
+    const next = store.setLlm(patch as never)
+    // 换人设卡等于换人格，旧上下文不能带过去
+    if (patch && 'activePersona' in patch && next.activePersona !== before) chatService.reset()
+    return next
+  })
   ipcMain.handle('pet:chat', async (_e, text: string) => {
     const t = String(text ?? '').trim().slice(0, 300)
     if (!t) return { ok: false, reply: '' }
