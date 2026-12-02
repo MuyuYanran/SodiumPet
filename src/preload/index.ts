@@ -64,7 +64,7 @@ export interface PetBridge {
   getWs: () => Promise<Array<{ name: string; size: number }>>
   getProfiles: () => Promise<Array<{ id: string; name: string; active: boolean; level: string }>>
   delProfile: (id: string) => Promise<Array<{ id: string; name: string; active: boolean; level: string }>>
-  onLook: (cb: (p: { x: number; y: number }) => void) => () => void
+  onLook: (cb: (p: { x: number; y: number; inside?: boolean }) => void) => () => void
   onSkins: (cb: (list: Array<{ id: string; name: string; active: boolean }>) => void) => () => void
   createProfile: (name: string, skinId: string) => Promise<Array<{ id: string; name: string; active: boolean; level: string }>>
   renameProfile: (id: string, name: string) => Promise<Array<{ id: string; name: string; active: boolean; level: string }>>

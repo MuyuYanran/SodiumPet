@@ -1,4 +1,4 @@
-html,
+﻿html,
 body,
 #root {
   margin: 0;
@@ -357,4 +357,55 @@ body,
 
 [data-theme='day'] .sticker-cell {
   border-color: #cfd8e6;
+}
+
+/* 周期表分区 / 单格改色工具条 */
+.ped-mode {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 8px 0 6px;
+}
+.ped-mode .chip {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(120, 150, 200, 0.35);
+  background: rgba(30, 42, 62, 0.7);
+  color: #cfd9e8;
+  cursor: pointer;
+  font-size: 12px;
+}
+.ped-mode .chip.on {
+  background: #3d7ff0;
+  border-color: #3d7ff0;
+  color: #fff;
+}
+.ped-current {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  font-size: 12px;
+  color: #cfd9e8;
+}
+.ped-current b {
+  color: #ffe08a;
+  margin: 0 4px;
+}
+.ped-small {
+  width: 120px !important;
+  padding: 3px 6px !important;
+  font-size: 12px;
+}
+.ped-name {
+  width: 96px !important;
+  padding: 3px 6px !important;
+  font-size: 12px;
+}
+.color-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }

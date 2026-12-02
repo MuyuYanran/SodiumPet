@@ -265,19 +265,22 @@ export class Live2DAdapter implements AvatarAdapter {
         }
         return
       }
-      // 以脸的位置为中心，把目标限制在一个锥形范围内，鼠标很远时也不会锁死
+      // 以脸的位置为中心：方向永远跟随光标，距离只影响偏转幅度
+      // 这样光标跑到屏幕另一头也能转，不会在窗口边缘就"锁死"
       const s = this.model.scale.x || 1
       const cx = this.model.x + (this.baseSize.w / 2) * s
       const cy = this.model.y + (this.baseSize.h * 0.45) * s
-      let dx = x - cx
-      let dy = y - cy
+      const dx = x - cx
+      const dy = y - cy
       const dist = Math.hypot(dx, dy)
-      const R = 260
-      if (dist > R) {
-        dx = (dx / dist) * R
-        dy = (dy / dist) * R
+      if (dist < 0.5) {
+        this.model?.focus(cx, cy)
+        return
       }
-      this.model?.focus(cx + dx, cy + dy)
+      // 620 约等于"一个窗口外两三屏"的距离；超出后只保留最大偏转
+      const eased = Math.min(1, Math.pow(dist / 620, 0.6))
+      const R = 80 + 340 * eased
+      this.model?.focus(cx + (dx / dist) * R, cy + (dy / dist) * R)
     } catch {
       /* 某些模型没有视线参数，忽略 */
     }

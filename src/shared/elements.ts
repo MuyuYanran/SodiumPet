@@ -1,4 +1,4 @@
-﻿/** 元素周期表：等级 1~118 对应元素的基态电子排布 */
+/** 元素周期表：等级 1~118 对应元素的基态电子排布 */
 
 const SUBSHELLS: Array<[number, string, number]> = [
   [1, 's', 2],
@@ -268,33 +268,143 @@ export function categoryOf(z: number): ElementCategory {
   return 'transition'
 }
 
-/** 周期表配色方案：block = 按能级块，category = 按元素分类 */
+// ---------------------------------------------------------------- 周期表分区
+// 按教科书五大分区：s / p / d / ds / f（与化学教材一致）
+export type ElementZone = 's' | 'p' | 'd' | 'ds' | 'f'
+
+export const ZONE_LABEL: Record<ElementZone, string> = {
+  s: 's 区',
+  p: 'p 区',
+  d: 'd 区',
+  ds: 'ds 区',
+  f: 'f 区'
+}
+
+/** 五大分区的标准配色（参照教材插图） */
+export const ZONE_COLORS: Record<ElementZone, string> = {
+  s: '#e8352b',
+  p: '#8bd24b',
+  d: '#f6d64b',
+  ds: '#8fe0ea',
+  f: '#f3b9e7'
+}
+
+const ZONE_SOFT: Record<ElementZone, string> = {
+  s: '#f6b3ae',
+  p: '#cfe8ab',
+  d: '#fbeab0',
+  ds: '#c9f1f5',
+  f: '#f9d9f2'
+}
+
+const DS_ELEMENTS = [29, 30, 47, 48, 79, 80, 111, 112]
+const S_ELEMENTS = [1, 2, 3, 4, 11, 12, 19, 20, 37, 38, 55, 56, 87, 88]
+
+export function defaultZoneOf(z: number): ElementZone {
+  if ((z >= 57 && z <= 71) || (z >= 89 && z <= 103)) return 'f'
+  if (S_ELEMENTS.includes(z)) return 's'
+  if (DS_ELEMENTS.includes(z)) return 'ds'
+  // 过渡金属（去掉 ds 的 11、12 族）
+  if ((z >= 21 && z <= 28) || (z >= 39 && z <= 46) || (z >= 72 && z <= 78) || (z >= 104 && z <= 110)) {
+    return 'd'
+  }
+  return 'p'
+}
+
+export const ZONE_MEMBERS: Record<ElementZone, number[]> = {
+  s: S_ELEMENTS,
+  ds: DS_ELEMENTS,
+  d: ELEMENTS.filter((e) => defaultZoneOf(e.z) === 'd').map((e) => e.z),
+  f: ELEMENTS.filter((e) => defaultZoneOf(e.z) === 'f').map((e) => e.z),
+  p: ELEMENTS.filter((e) => defaultZoneOf(e.z) === 'p').map((e) => e.z)
+}
+
+/** 周期表配色方案：block = 按 s/p/d/ds/f 分区，category = 按元素分类 */
 export type PeriodicScheme = 'block' | 'category'
 
 export interface PeriodicStyle {
   scheme: PeriodicScheme
-  /** 自定义颜色覆盖：block 用 s/p/d/f，category 用分类 key */
+  /** 分区 / 分类颜色：block 用 s/p/d/ds/f（也可自定义分区 id），category 用分类 key */
   colors?: Record<string, string>
+  /** 单格覆盖：元素序号 -> 颜色（最高优先级） */
+  cellColors?: Record<number, string>
+  /** 自定义分区归属：元素序号 -> 分区 id */
+  zoneOverrides?: Record<number, string>
+  /** 自定义分区名：分区 id -> 名称 */
+  zoneNames?: Record<string, string>
   /** 底图背景色 */
   bg?: string
 }
 
 export const DEFAULT_PERIODIC_STYLE: PeriodicStyle = {
   scheme: 'block',
-  colors: {},
+  colors: { ...ZONE_COLORS },
+  cellColors: {},
+  zoneOverrides: {},
+  zoneNames: {},
   bg: '#0e1420'
 }
 
-export function periodicCellColor(
-  el: { z: number; block: string },
+/** 取元素所属分区 / 分类 key（自定义归属优先） */
+export function periodicKeyOf(
+  el: { z: number },
   style: PeriodicStyle
 ): string {
-  const custom = style.colors ?? {}
+  const over = style.zoneOverrides?.[el.z]
+  if (over) return over
+  if (style.scheme === 'category') return categoryOf(el.z)
+  return defaultZoneOf(el.z)
+}
+
+export function periodicCellColor(
+  el: { z: number },
+  style: PeriodicStyle
+): string {
+  const single = style.cellColors?.[el.z]
+  if (single) return single
+  const key = periodicKeyOf(el, style)
+  const colors = style.colors ?? {}
   if (style.scheme === 'category') {
     const cat = categoryOf(el.z)
-    return custom[cat] ?? CATEGORY_COLORS[cat]
+    return colors[key] ?? CATEGORY_COLORS[cat as ElementCategory] ?? '#8b98ad'
   }
-  return custom[el.block] ?? BLOCK_COLOR[el.block] ?? '#8b98ad'
+  return colors[key] ?? ZONE_COLORS[key as ElementZone] ?? '#8b98ad'
+}
+
+/** 编辑器用：列出当前方案里的所有分区（含自定义分区） */
+export function periodicZoneList(
+  style: PeriodicStyle
+): Array<{ id: string; label: string; color: string; count: number }> {
+  const counts = new Map<string, number>()
+  for (const el of ELEMENTS) {
+    const k = periodicKeyOf(el, style)
+    counts.set(k, (counts.get(k) ?? 0) + 1)
+  }
+  const ids = new Set<string>(Object.keys(style.colors ?? {}))
+  for (const k of counts.keys()) ids.add(k)
+  const order: string[] =
+    style.scheme === 'category'
+      ? (Object.keys(ELEMENT_CATEGORY_LABEL) as string[])
+      : ['s', 'p', 'd', 'ds', 'f']
+  const sorted = [...ids].sort((a, b) => {
+    const ia = order.indexOf(a)
+    const ib = order.indexOf(b)
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b)
+  })
+  return sorted.map((id) => ({
+    id,
+    label:
+      style.zoneNames?.[id] ??
+      (style.scheme === 'category'
+        ? ELEMENT_CATEGORY_LABEL[id as ElementCategory] ?? id
+        : ZONE_LABEL[id as ElementZone] ?? id),
+    color:
+      style.colors?.[id] ??
+      (style.scheme === 'category'
+        ? CATEGORY_COLORS[id as ElementCategory] ?? '#8b98ad'
+        : ZONE_COLORS[id as ElementZone] ?? '#8b98ad'),
+    count: counts.get(id) ?? 0
+  }))
 }
 
 
@@ -321,15 +431,15 @@ const SOFT_CATEGORY: Record<string, string> = {
 export const PERIODIC_PRESETS: PeriodicPreset[] = [
   {
     id: 'spdf',
-    name: '能级块 · 标准',
+    name: '五大分区 · 标准',
     scheme: 'block',
-    colors: { s: '#ffd54a', p: '#6fc8ff', d: '#8ef0b0', f: '#cf9bff' }
+    colors: { ...ZONE_COLORS }
   },
   {
     id: 'spdf-soft',
-    name: '能级块 · 柔和',
+    name: '五大分区 · 柔和',
     scheme: 'block',
-    colors: { s: '#ffe9a8', p: '#bfe4ff', d: '#cdf3dd', f: '#e6cbff' }
+    colors: { ...ZONE_SOFT }
   },
   {
     id: 'category',

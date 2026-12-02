@@ -67,7 +67,7 @@ export interface PetApi {
   renameSkin: (id: string, name: string) => Promise<Array<{ id: string; name: string; active: boolean }>>
   delProfile: (id: string) => Promise<Array<{ id: string; name: string; active: boolean; level: string }>>
   switchProfile: (id: string) => Promise<Array<{ id: string; name: string; active: boolean; level: string }>>
-  onLook: (cb: (p: { x: number; y: number }) => void) => () => void
+  onLook: (cb: (p: { x: number; y: number; inside?: boolean }) => void) => () => void
   onSkins: (cb: (list: Array<{ id: string; name: string; active: boolean }>) => void) => () => void
   getSkins: () => Promise<Array<{ id: string; name: string; active: boolean }>>
   importSkin: () => Promise<Array<{ id: string; name: string; active: boolean }>>

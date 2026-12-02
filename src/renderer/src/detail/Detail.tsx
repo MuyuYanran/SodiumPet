@@ -15,6 +15,7 @@ import {
   levelLabelWrapped,
   MAX_LEVEL,
   periodicCellColor,
+  periodicZoneList,
   PERIODIC_PRESETS,
   type PeriodicPreset,
   type PeriodicStyle
@@ -437,19 +438,12 @@ export default function Detail(): React.ReactElement {
               </div>
 
               <div className="periodic-legend">
-                {periodic.scheme === 'category'
-                  ? (Object.keys(ELEMENT_CATEGORY_LABEL) as Array<keyof typeof ELEMENT_CATEGORY_LABEL>).map((k) => (
-                      <span key={k} className="legend-item">
-                        <i style={{ background: periodic.colors?.[k] ?? CATEGORY_COLORS[k] }} />
-                        {ELEMENT_CATEGORY_LABEL[k]}
-                      </span>
-                    ))
-                  : (['s', 'p', 'd', 'f'] as const).map((b) => (
-                      <span key={b} className="legend-item">
-                        <i style={{ background: periodic.colors?.[b] ?? ({s:'#ffd54a',p:'#6fc8ff',d:'#8ef0b0',f:'#cf9bff'} as Record<string,string>)[b] }} />
-                        {b} 区
-                      </span>
-                    ))}
+                {periodicZoneList(periodic).map((z) => (
+                  <span key={z.id} className="legend-item">
+                    <i style={{ background: z.color }} />
+                    {z.label}
+                  </span>
+                ))}
               </div>
 
               <div className="element-panel">
