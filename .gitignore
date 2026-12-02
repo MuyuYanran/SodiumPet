@@ -8,3 +8,8 @@ release/
 tools/downloads/
 data/
 *.log
+
+# 含本机窗口信息的截图不入库
+docs/shot-*.png
+release/shot-*.png
+
