@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { ITEMS, JOBS, expProgress, jobMaxMult, levelOf } from '../../../shared/petState'
 import type { PetSave } from '../../../shared/petState'
@@ -61,6 +61,8 @@ export default function Detail(): React.ReactElement {
   const [tab, setTab] = useState<Tab>('stat')
   const [query, setQuery] = useState('')
   const [birthday, setBirthday] = useState('')
+  // 正在输入生日时，别让每秒一次的状态推送把输入框冲掉
+  const birthdayEditing = useRef(false)
   const [levels, setLevels] = useState<CatalogLevels>({})
   const [selZ, setSelZ] = useState(1)
   const [info, setInfo] = useState('')
@@ -80,7 +82,7 @@ export default function Detail(): React.ReactElement {
     })
     const off = a?.onState((s) => {
       setState(s)
-      setBirthday(s.birthday || '')
+      if (!birthdayEditing.current) setBirthday(s.birthday || '')
     })
     void a?.getCatalog().then((cat) => {
       try {
@@ -301,6 +303,12 @@ export default function Detail(): React.ReactElement {
               className="text-input"
               placeholder="MM-DD，例如 08-15"
               value={birthday}
+              onFocus={() => {
+                birthdayEditing.current = true
+              }}
+              onBlur={() => {
+                birthdayEditing.current = false
+              }}
               onChange={(e) => setBirthday(e.target.value)}
             />
             <button className="mini" onClick={() => void saveBirthday()}>

@@ -358,6 +358,21 @@ export function periodicKeyOf(
   return defaultZoneOf(el.z)
 }
 
+/** 清空配色后的默认底色（蓝灰） */
+export const EMPTY_CELL_COLOR = '#8b98ad'
+
+/** 依据底色亮度返回黑字或白字，保证任何底色下都能看清 */
+export function contrastText(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim())
+  if (!m) return '#ffffff'
+  const n = parseInt(m[1], 16)
+  const r = (n >> 16) & 255
+  const g = (n >> 8) & 255
+  const b = n & 255
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  return lum > 0.55 ? '#10141c' : '#ffffff'
+}
+
 export function periodicCellColor(
   el: { z: number },
   style: PeriodicStyle
@@ -366,11 +381,7 @@ export function periodicCellColor(
   if (single) return single
   const key = periodicKeyOf(el, style)
   const colors = style.colors ?? {}
-  if (style.scheme === 'category') {
-    const cat = categoryOf(el.z)
-    return colors[key] ?? CATEGORY_COLORS[cat as ElementCategory] ?? '#8b98ad'
-  }
-  return colors[key] ?? ZONE_COLORS[key as ElementZone] ?? '#8b98ad'
+  return colors[key] ?? EMPTY_CELL_COLOR
 }
 
 /** 编辑器用：列出当前方案里的所有分区（含自定义分区） */

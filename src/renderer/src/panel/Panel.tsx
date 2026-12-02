@@ -1500,7 +1500,9 @@ export default function Panel(): React.ReactElement {
                           const card = cards.find((p) => p.id === llm.activePersona) ?? cards[0]
                           const persist = (personas: PersonaCard[], activePersona: string): void => {
                             setLlm({ ...llm, personas, activePersona })
-                            void api()?.setLlm({ personas, activePersona }).then((r) => setLlm(r))
+                            void api()
+                              ?.setLlm({ personas, activePersona, userName: llm.userName.trim() })
+                              .then((r) => setLlm(r))
                           }
                           return (
                             <>
@@ -1529,6 +1531,12 @@ export default function Panel(): React.ReactElement {
                                   value={llm.userName}
                                   placeholder="例如：阿明 / 姐姐 / 老板（留空就叫「你」）"
                                   onChange={(e) => setLlm({ ...llm, userName: e.target.value })}
+                                  onBlur={(e) => {
+                                    // 失焦即存，免得只点了「保存人设卡」把称呼丢掉
+                                    void api()
+                                      ?.setLlm({ userName: e.target.value.trim() })
+                                      .then((r) => setLlm(r))
+                                  }}
                                 />
                               </div>
                               <div className="field">
@@ -1621,7 +1629,9 @@ export default function Panel(): React.ReactElement {
                                   <button
                                     className="mini wide"
                                     onClick={() => {
-                                      void api()?.setLlm({ personas: cards }).then((r) => {
+                                      void api()
+                                        ?.setLlm({ personas: cards, userName: llm.userName.trim() })
+                                        .then((r) => {
                                         setLlm(r)
                                         setToast('人设卡已保存')
                                         window.setTimeout(() => setToast(''), 1500)
