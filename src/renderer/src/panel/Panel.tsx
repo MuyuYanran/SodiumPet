@@ -143,6 +143,7 @@ export default function Panel(): React.ReactElement {
   const [state, setState] = useState<PetSave | null>(null)
   const [cfg, setCfg] = useState<PetConfig | null>(null)
   const [dataDir, setDataDir] = useState<{ home: string; portable: boolean } | null>(null)
+  const [hotkey, setHotkey] = useState('')
   const initial = new URLSearchParams(location.search)
   const initialTab = initial.get('tab') || 'panel'
   const initialArg = initial.get('arg') || ''
@@ -197,6 +198,7 @@ export default function Panel(): React.ReactElement {
     void a?.getState().then(setState)
     void a?.getConfig().then(setCfg)
     void a?.dataInfo?.().then(setDataDir)
+    void a?.getHotkey?.().then(setHotkey)
     const offState = a?.onState(setState)
     const offCfg = a?.onConfig(setCfg)
     void a?.getLlm().then(setLlm)
@@ -1058,6 +1060,19 @@ export default function Panel(): React.ReactElement {
                     <p className="tips">
                       开了之后左键、右键都点不到她——想关掉：右键任务栏托盘里的小钠图标 →「打开面板」，
                       再回到这里取消勾选（托盘菜单也能直接打开面板）。
+                    </p>
+                    <div className="toggle-row">
+                      <span>全屏游戏时自动收起</span>
+                      <input
+                        type="checkbox"
+                        checked={cfg.autoHideFullscreen !== false}
+                        onChange={(e) => void patchConfig({ autoHideFullscreen: e.target.checked })}
+                      />
+                    </div>
+                    <p className="tips">
+                      显示模式变化时（切全屏多半会触发）自动把她收起来，退出游戏后再放回来。
+                      独占全屏下 Windows 不允许任何窗口覆盖，玩游戏建议用「无边框窗口」模式；
+                      任何时候都可以按 {hotkey || '全局快捷键（已被占用）'} 手动收起 / 唤出。
                     </p>
                     <label className="field">
                       <span>缩放等级</span>

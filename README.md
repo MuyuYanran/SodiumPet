@@ -25,9 +25,9 @@
 > ⚠️ **不要点仓库右上角的 "Code → Download ZIP"**：那是**源代码**，里面没有 exe（`out/`、`release/` 都不入库）。要能直接运行的版本，请从 **Releases** 下载。
 
 - **GitHub（推荐）**：<https://github.com/Tian-XiaRi/SodiumPet/releases/latest>
-  - 下载 `SodiumPet-0.1.4-win64.zip` → 解压 → 双击里面的 `SodiumPet.exe`
+  - 下载 `SodiumPet-0.1.5-win64.zip` → 解压 → 双击里面的 `SodiumPet.exe`
 - **Gitee 国内镜像**：<https://gitee.com/TianXiaRi/sodium-pet/releases>
-  - 下载 `SodiumPet-0.1.4-win64.7z.001` 和 `.002` **两个分卷**（单个附件限 100MB）→ 放在同一个文件夹 → 用 [7-Zip](https://www.7-zip.org/) 右键 `.001` → 解压 → 双击 `SodiumPet.exe`
+  - 下载 `SodiumPet-0.1.5-win64.7z.001` 和 `.002` **两个分卷**（单个附件限 100MB）→ 放在同一个文件夹 → 用 [7-Zip](https://www.7-zip.org/) 右键 `.001` → 解压 → 双击 `SodiumPet.exe`
 
 运行环境：Windows 10/11 x64。首次启动若弹出 SmartScreen「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」（未做代码签名，正常现象）。
 
@@ -56,7 +56,17 @@
 2. 首次启动会在可执行文件旁或用户数据目录创建 `data/`（存档、皮肤、图库、知识库等）。
 3. 右键桌宠 → 设置 → AI，填接口地址 / 模型 / 密钥即可对话（不填则用本地台词）。
 
-> 需要 Windows 10/11 x64。桌宠窗口使用透明置顶，部分游戏全屏独占模式下可能被遮挡。
+**⚠️ 请解压到普通用户目录**（桌面、D 盘之类）。不要放在受管目录 / 沙箱工作区 / 有 ACL 限制的文件夹里——这类目录会拦截进程创建，表现为一启动就退出（`0x80000003`），换到普通目录立刻正常。
+
+**关于全屏游戏**：Windows 的「独占全屏」下，任何桌面窗口都无法覆盖（系统限制）。程序已经做了这些事：
+
+- 检测到显示模式变化（切全屏多半会触发）时自动把桌宠收起来，退出游戏后自动放回；
+- 全局快捷键 **Ctrl+Alt+H** 随时收起 / 唤出桌宠；
+- 设置 → 图形 里可以关掉「全屏游戏时自动收起」。
+
+玩游戏建议用「无边框窗口 / 窗口化全屏」模式，这种模式下桌宠会正常显示在最上层。
+
+> 需要 Windows 10/11 x64。
 
 ## 从源码构建
 
@@ -120,12 +130,12 @@ MIT（第三方资源除外，详见 NOTICE）
 npm ci
 npm run build
 
-npm run dist:win     # Windows：release/SodiumPet-0.1.4-win64.zip
+npm run dist:win     # Windows：release/SodiumPet-0.1.5-win64.zip
 npm run dist:linux   # Linux：AppImage + deb（需在 Linux 上执行）
 npm run dist:mac     # macOS：dmg + zip（需在 macOS 上执行）
 ```
 
-打 tag（如 `v0.1.4`）推送到 GitHub 会触发 `.github/workflows/release.yml`，自动构建三平台产物并附到 Release。
+打 tag（如 `v0.1.5`）推送到 GitHub 会触发 `.github/workflows/release.yml`，自动构建三平台产物并附到 Release。
 
 > Linux 桌面（尤其 Wayland 透明窗口、KWin 全局光标）建议优先使用社区移植版：
 > <https://git.hinomori-minori.com/deepseek/SodiumPet>

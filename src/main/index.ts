@@ -8,6 +8,7 @@ import {
   net,
   nativeImage,
   screen,
+  globalShortcut,
   type NativeImage
 } from 'electron'
 import * as fs from 'node:fs'
@@ -1673,6 +1674,77 @@ function createPanel(tab?: string, arg?: string): void {
   })
 }
 
+// ---------------------------------------------------------------- 全屏游戏 / 快捷键
+// 说明：Windows 的「独占全屏」下任何桌面窗口都无法覆盖（这是系统限制，不是 bug）。
+// 这里做三件事，让实际体验好很多：
+//   1. 分辨率 / 缩放变化（大多数游戏切全屏时会触发）时自动把她收起来；
+//   2. 显示模式回到原样时自动放回来；
+//   3. 给一个全局快捷键 Ctrl+Alt+H，随时手动收起 / 唤出（无边框全屏游戏也适用）。
+let petHiddenByGame = false
+let displayKey = ''
+
+function currentDisplayKey(): string {
+  const d = screen.getPrimaryDisplay()
+  return `${d.size.width}x${d.size.height}@${d.scaleFactor}`
+}
+
+function setPetVisible(show: boolean): void {
+  if (!mainWindow) return
+  if (show) {
+    mainWindow.show()
+    if (store.getConfig().topmost) mainWindow.setAlwaysOnTop(true, 'screen-saver')
+  } else {
+    mainWindow.hide()
+  }
+}
+
+let petHotkey = ''
+
+function setupPetHotkey(): void {
+  // Ctrl+Alt+H 常被截图工具占用，按顺序找一个能注册的
+  const candidates = ['Control+Alt+H', 'Control+Alt+Shift+H', 'Control+Alt+Shift+S', 'Control+Alt+F10']
+  for (const acc of candidates) {
+    try {
+      const ok = globalShortcut.register(acc, () => {
+        if (!mainWindow) return
+        setPetVisible(!mainWindow.isVisible())
+      })
+      if (ok) {
+        petHotkey = acc
+        console.log('[hotkey] 已注册', acc)
+        return
+      }
+    } catch (err) {
+      console.warn('[hotkey] 注册失败', acc, err)
+    }
+  }
+  console.warn('[hotkey] 候选快捷键都被占用，可在设置里关掉自动收起')
+}
+
+function setupFullscreenWatcher(): void {
+  displayKey = currentDisplayKey()
+  const baseline = displayKey
+  screen.on('display-metrics-changed', () => {
+    if (!store.getConfig().autoHideFullscreen) return
+    const key = currentDisplayKey()
+    if (key === displayKey) return
+    displayKey = key
+    if (key === baseline) {
+      // 回到原来的显示模式，说明游戏退了
+      if (petHiddenByGame) {
+        petHiddenByGame = false
+        setPetVisible(true)
+      }
+      return
+    }
+    // 显示模式变了，多半是切全屏：先收起来
+    if (mainWindow?.isVisible()) {
+      petHiddenByGame = true
+      setPetVisible(false)
+    }
+  })
+}
+
 // ---------------------------------------------------------------- 托盘
 function createTray(): void {
   tray = new Tray(buildTrayIcon())
@@ -2187,6 +2259,7 @@ function registerIpc(): void {
     portable: process.platform === 'win32' && path.dirname(app.getPath('exe')) === HOME
   }))
   ipcMain.on('pet:data:open', () => void shell.openPath(HOME))
+  ipcMain.handle('pet:hotkey:get', () => petHotkey)
 
   ipcMain.handle('pet:kb:list', () => kb.list())
   ipcMain.handle('pet:kb:add', (_e, name: string) => {
@@ -2392,6 +2465,8 @@ if (!gotLock) {
     registerIpc()
     createWindow()
     createTray()
+    setupPetHotkey()
+    setupFullscreenWatcher()
     applyConfig(store.getConfig())
     createChatBar()
     setTimeout(() => positionChatBar(), 600)
@@ -2440,6 +2515,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     quitting = true
+    globalShortcut.unregisterAll()
     store.dispose()
   })
 }

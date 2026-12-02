@@ -291,6 +291,8 @@ export interface PetConfig {
   cropRight: number
   topmost: boolean
   clickThrough: boolean
+  /** 显示模式变化（多为游戏切全屏）时自动收起桌宠 */
+  autoHideFullscreen: boolean
   panelPos?: { x: number; y: number }
 }
 
@@ -319,7 +321,8 @@ export const DEFAULT_CONFIG: PetConfig = {
   cropLeft: 0,
   cropRight: 0,
   topmost: true,
-  clickThrough: false
+  clickThrough: false,
+  autoHideFullscreen: true
 }
 
 export function applyElapsed(save: PetSave, seconds: number, now = Date.now()): void {

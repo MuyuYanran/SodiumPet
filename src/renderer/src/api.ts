@@ -21,6 +21,7 @@ export interface PetApi {
   setPanelTitle: (label: string) => void
   openStorage: () => void
   dataInfo: () => Promise<{ home: string; portable: boolean }>
+  getHotkey: () => Promise<string>
   openDataDir: () => void
   openDetail: () => void
   setChatExpanded: (open: boolean) => void

@@ -22,6 +22,7 @@ export interface PetBridge {
   setPanelTitle: (label: string) => void
   openStorage: () => void
   dataInfo: () => Promise<{ home: string; portable: boolean }>
+  getHotkey: () => Promise<string>
   openDataDir: () => void
   openDetail: () => void
   setChatExpanded: (open: boolean) => void
@@ -139,6 +140,7 @@ contextBridge.exposeInMainWorld('pet', {
   setPanelTitle: (label: string) => ipcRenderer.send('pet:panel:title', label),
   openStorage: () => ipcRenderer.send('pet:storage:open'),
   dataInfo: () => ipcRenderer.invoke('pet:data:info'),
+  getHotkey: () => ipcRenderer.invoke('pet:hotkey:get'),
   openDataDir: () => ipcRenderer.send('pet:data:open'),
   openDetail: () => ipcRenderer.send('pet:detail:open'),
   setChatExpanded: (open: boolean) => ipcRenderer.send('pet:chat:expand', open),
