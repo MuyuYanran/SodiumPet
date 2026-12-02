@@ -39,6 +39,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Electron 45 的包里没有 postinstall，npm ci 之后 dist 是空的，打包会 ENOENT
+      - name: Ensure Electron binary
+        run: node node_modules/electron/install.js
+
       - name: Build renderer + main
         run: npm run build
 

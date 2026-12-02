@@ -13,7 +13,8 @@
     "pack": "electron-builder --win dir --x64 && node scripts/set-icon.mjs",
     "dist:win": "npm run pack && node scripts/make-zip.mjs",
     "dist:linux": "electron-builder --linux AppImage deb --x64",
-    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64"
+    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64",
+    "postinstall": "node scripts/ensure-electron.mjs"
   },
   "dependencies": {
     "live2dcubismcore": "^1.0.2",
