@@ -15,4 +15,4 @@ release/shot-*.png
 
 
 # 本地 CDP 测试产物
-.testdata*/
+.testdata*
