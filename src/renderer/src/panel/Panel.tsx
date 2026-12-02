@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CATEGORY_LABEL,
   DESIGN_H,
@@ -1515,6 +1515,15 @@ export default function Panel(): React.ReactElement {
                           <b className="set-value">{llm.temperature.toFixed(2)}</b>
                         </label>
                         <label className="field">
+                          <span>怎么称呼你</span>
+                          <input
+                            className="text-input"
+                            value={llm.userName}
+                            placeholder="例如：阿明 / 姐姐 / 老板（留空就叫「你」）"
+                            onChange={(e) => setLlm({ ...llm, userName: e.target.value })}
+                          />
+                        </label>
+                        <label className="field">
                           <span>人设补充</span>
                           <textarea
                             className="text-area"
@@ -1534,6 +1543,7 @@ export default function Panel(): React.ReactElement {
                               model: llm.model,
                               temperature: llm.temperature,
                               enabled: llm.enabled,
+                              userName: llm.userName.trim(),
                               personaExtra: llm.personaExtra
                             }
                             if (dirty) patch.apiKey = llm.apiKey
