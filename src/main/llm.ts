@@ -41,7 +41,7 @@ export class ChatService {
       return reply
     }
 
-    const sys = systemPrompt(this.getSave(), cfg.personaExtra, flavor)
+    const sys = systemPrompt(this.getSave(), cfg, flavor)
     const messages: ChatMessage[] = [
       {
         role: 'system',
