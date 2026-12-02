@@ -1,0 +1,7 @@
+{
+  "items": "[\"图形\",\"角色\",\"存档\",\"AI\",\"图库\",\"资料库\",\"编辑模式\",\"退出桌宠\"]",
+  "aiSection": "{\"on\":\"AI\",\"hasPersona\":true,\"hasGraphic\":false}",
+  "saveSection": "{\"on\":\"AI\",\"hasProfile\":true}",
+  "roleSection": "角色",
+  "profileMapped": "存档"
+}

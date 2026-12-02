@@ -167,7 +167,6 @@ export default function Panel(): React.ReactElement {
   const [daily, setDaily] = useState<{ itemId: string; price: number; name: string; origin: number; claimed: boolean } | null>(null)
   const [flavor, setFlavor] = useState<Flavor>('chemistry')
   const [profiles, setProfiles] = useState<Array<{ id: string; name: string; active: boolean; level: string }>>([])
-  const [pendingSection, setPendingSection] = useState('')
   const [skins, setSkins] = useState<Array<{ id: string; name: string; active: boolean }>>([])
   const [newProfile, setNewProfile] = useState('')
   const [newSkin, setNewSkin] = useState('xiaona')
@@ -215,7 +214,21 @@ export default function Panel(): React.ReactElement {
           setKind(arg)
           setTaskId(JOBS.find((j) => j.kind === arg)?.id ?? '')
         }
-        if (['ai', 'profile', 'skin'].includes(arg)) setPendingSection(arg)
+        if (['ai', 'profile', 'skin', 'graphic', 'interact', 'text', 'role', 'save', 'kb'].includes(arg)) {
+          const secMap: Record<string, 'graphic' | 'interact' | 'text' | 'role' | 'save' | 'ai' | 'kb'> = {
+            graphic: 'graphic',
+            interact: 'interact',
+            text: 'text',
+            role: 'role',
+            skin: 'role',
+            save: 'save',
+            profile: 'save',
+            ai: 'ai',
+            kb: 'kb'
+          }
+          // 从快捷菜单进来时直接切到对应分区，而不是停在「图形」
+          setSetSec(secMap[arg])
+        }
       }
     }
     if (initialArg) applyNav({ tab: initialTab, arg: initialArg })
@@ -320,14 +333,6 @@ export default function Panel(): React.ReactElement {
   useEffect(() => {
     api()?.setPanelTitle(tabTitle(tab))
   }, [tab, flavor])
-
-  useEffect(() => {
-    if (!pendingSection) return
-    const t = window.setTimeout(() => {
-      document.getElementById('sec-' + pendingSection)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 150)
-    return () => window.clearTimeout(t)
-  }, [pendingSection, tab])
 
   useEffect(() => {
     if (!cfg) return
