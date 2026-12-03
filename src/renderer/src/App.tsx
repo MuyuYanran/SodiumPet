@@ -4,6 +4,7 @@ import { DESIGN_H, DESIGN_W, DEFAULT_CONFIG, moodOf, type PetConfig } from '../.
 import { createAvatar } from './pet/createAvatar'
 import type { AvatarAdapter } from './pet/types'
 import { api } from './api'
+import { Icon } from './ui/Icon'
 import './toast.css'
 
 const TAP_SLOP = 4
@@ -15,7 +16,7 @@ export default function App(): React.ReactElement {
   const [hint, setHint] = useState(true)
   const [cfg, setCfg] = useState<PetConfig>(DEFAULT_CONFIG)
   const [toast, setToast] = useState('')
-  const [eventInfo, setEventInfo] = useState<{ id: string; type: string; until: number; label?: string } | null>(null)
+  const [eventInfo, setEventInfo] = useState<{ id: string; type: string; until: number; label?: string; icon?: string } | null>(null)
   const [eventNow, setEventNow] = useState(Date.now())
   const cfgRef = useRef<PetConfig>(DEFAULT_CONFIG)
   const loadedSkinRef = useRef('')
@@ -224,6 +225,8 @@ export default function App(): React.ReactElement {
       }}
       onContextMenu={(e) => {
         e.preventDefault()
+        // 鼠标穿透时不该有任何交互
+        if (cfg.clickThrough) return
         api()?.toggleMenu()
       }}
       style={{ width: '100%', height: '100%', overflow: 'hidden', position: 'relative' }}
@@ -238,7 +241,9 @@ export default function App(): React.ReactElement {
       {toast && <div className="pet-toast">{toast}</div>}
       {eventInfo && (
         <div className="water-event">
-          <div className="water-droplet">{eventInfo.type === 'custom' ? '❗' : '💧'}</div>
+          <div className="water-droplet">
+            {eventInfo.icon ? <Icon value={eventInfo.icon} /> : eventInfo.type === 'custom' ? '❗' : '💧'}
+          </div>
           <div className="water-text">
             {eventInfo.label ? eventInfo.label + ' ' : '快擦干！'}
             {Math.max(0, Math.ceil((eventInfo.until - eventNow) / 1000))}s

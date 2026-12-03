@@ -33,6 +33,8 @@ export interface EffectDelta {
 export interface CustomEventDef {
   id: string
   name: string
+  /** emoji 或 img:icons/xxx.png */
+  icon?: string
   enabled: boolean
   /** 平均间隔（分钟），实际会在这个值附近随机浮动 */
   everyMin: number

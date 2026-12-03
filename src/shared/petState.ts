@@ -72,7 +72,7 @@ export const STAT_META: Record<StatKey, { label: string; color: string; hint: st
   electron: { label: '电子数', color: '#6aa8ff', hint: '低于 15 会变成 Na⁺ 眩晕态' },
   mood: { label: '心情', color: '#ff8fb1', hint: '影响表情和台词' },
   oxidation: { label: '氧化度', color: '#b06ad8', hint: '越高越暗，需要抛光' },
-  bond: { label: '亲和度', color: '#ff7ad9', hint: '只涨不掉' }
+  bond: { label: '好感度', color: '#ff7ad9', hint: '只涨不掉' }
 }
 
 export function clamp(v: number, min = 0, max = 100): number {

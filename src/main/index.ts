@@ -1157,7 +1157,7 @@ function formatEffect(e?: EffectDelta): string {
   if (!e) return ''
   const names: Array<[keyof EffectDelta, string]> = [
     ['mood', '心情'],
-    ['bond', '羁绊'],
+    ['bond', '好感度'],
     ['electron', '电子'],
     ['satiety', '饱食'],
     ['oxidation', '氧化'],
@@ -1208,7 +1208,13 @@ function fireCustomEvent(ev: CustomEventDef): void {
     resolveText: ev.resolveText,
     timeoutText: ev.timeoutText
   }
-  mainWindow?.webContents.send('pet:event', { id, type: 'custom', label: ev.name, until: activeEvent.until })
+  mainWindow?.webContents.send('pet:event', {
+    id,
+    type: 'custom',
+    label: ev.name,
+    icon: ev.icon,
+    until: activeEvent.until
+  })
   say(ev.text || ('（' + ev.name + '）'), Math.min(duration * 1000, 7000))
   setTimeout(() => {
     if (activeEvent?.id !== id) return

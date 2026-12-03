@@ -94,7 +94,7 @@ export interface PetBridge {
   onBubbleChunk: (cb: (text: string) => void) => () => void
   onBubbleStreamEnd: (cb: (d: { duration: number }) => void) => () => void
   onToast: (cb: (text: string) => void) => () => void
-  onEvent: (cb: (e: { id: string; type: string; until: number; label?: string } | null) => void) => () => void
+  onEvent: (cb: (e: { id: string; type: string; until: number; label?: string; icon?: string } | null) => void) => () => void
   onMotion: (cb: (name: string) => void) => () => void
   eventResolve: (id: string) => void
   getPhotos: () => Promise<PhotoMeta[]>
@@ -227,8 +227,8 @@ contextBridge.exposeInMainWorld('pet', {
   hideMenu: () => ipcRenderer.send('pet:menu:hide'),
   selectMenu: (tab: string) => ipcRenderer.send('pet:menu:select', tab),
   getBubble: () => ipcRenderer.invoke('pet:bubble:current'),
-  onEvent: (cb: (e: { id: string; type: string; until: number; label?: string } | null) => void) => {
-    const l = (_ev: unknown, e: { id: string; type: string; until: number; label?: string } | null): void => cb(e)
+  onEvent: (cb: (e: { id: string; type: string; until: number; label?: string; icon?: string } | null) => void) => {
+    const l = (_ev: unknown, e: { id: string; type: string; until: number; label?: string; icon?: string } | null): void => cb(e)
     ipcRenderer.on('pet:event', l)
     return () => ipcRenderer.removeListener('pet:event', l)
   },

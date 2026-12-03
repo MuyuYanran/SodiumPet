@@ -660,6 +660,38 @@ export default function Editor(): React.ReactElement {
                       启用
                     </label>
                   </div>
+                  <div className="field ev-icon-row">
+                    <span>图标</span>
+                    <span className="ev-icon-preview">
+                      <Icon value={ev.icon || '❗'} />
+                    </span>
+                    <button
+                      className="mini"
+                      onClick={() =>
+                        void api()
+                          ?.importIcon()
+                          .then((v) => {
+                            if (v) patchEvent(i, { icon: v })
+                          })
+                      }
+                    >
+                      导入图片
+                    </button>
+                    <button className="mini" onClick={() => patchEvent(i, { icon: '' })}>
+                      清除
+                    </button>
+                  </div>
+                  <div className="ev-emoji-grid">
+                    {EMOJI_PRESETS.map((em) => (
+                      <button
+                        key={em}
+                        className={'ev-emoji' + (ev.icon === em ? ' on' : '')}
+                        onClick={() => patchEvent(i, { icon: em })}
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
                   <div className="field">
                     <span>平均间隔（分钟）</span>
                     <input
@@ -709,7 +741,7 @@ export default function Editor(): React.ReactElement {
                     {(
                       [
                         ['mood', '心情'],
-                        ['bond', '羁绊'],
+                        ['bond', '好感度'],
                         ['electron', '电子'],
                         ['satiety', '饱食'],
                         ['oxidation', '氧化']
@@ -731,7 +763,7 @@ export default function Editor(): React.ReactElement {
                     {(
                       [
                         ['mood', '心情'],
-                        ['bond', '羁绊'],
+                        ['bond', '好感度'],
                         ['electron', '电子'],
                         ['satiety', '饱食'],
                         ['oxidation', '氧化']
