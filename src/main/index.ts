@@ -59,27 +59,52 @@ function readDataDirMarker(): string {
   }
 }
 
+/** 把旧目录的 data / skins 复制到新目录（只复制，不删旧的） */
+function migrateInto(target: string, source: string): boolean {
+  try {
+    fs.mkdirSync(path.join(target, 'data'), { recursive: true })
+    fs.cpSync(path.join(source, 'data'), path.join(target, 'data'), { recursive: true, force: false })
+    const skins = path.join(source, 'skins')
+    if (fs.existsSync(skins)) fs.cpSync(skins, path.join(target, 'skins'), { recursive: true, force: false })
+    fs.writeFileSync(
+      path.join(target, 'data', '.migrated-from.txt'),
+      `从 ${source} 迁移于 ${new Date().toISOString()}`,
+      'utf8'
+    )
+    console.log('[pet] 已把旧数据从', source, '复制到', target)
+    return true
+  } catch (err) {
+    console.warn('[pet] 旧数据迁移失败：', err)
+    return false
+  }
+}
+
 function resolveHome(): string {
   const isWin = process.platform === 'win32'
   const exeDir = isWin ? path.dirname(app.getPath('exe')) : ''
   const appDataDir = path.join(app.getPath('appData'), 'SodiumPet')
   const legacyWinDir = 'E:\\SodiumPet'
 
-  const candidates = [
-    process.env.SODIUM_PET_HOME,
-    readDataDirMarker(),
-    // 开发环境沿用固定目录
-    !app.isPackaged && isWin ? legacyWinDir : '',
-    // 老用户：原目录里已有存档就继续用
-    isWin && hasExistingSave(legacyWinDir) ? legacyWinDir : '',
-    hasExistingSave(appDataDir) ? appDataDir : '',
-    // 绿色版优先放在 exe 旁边
-    isWin && app.isPackaged ? exeDir : '',
-    appDataDir,
-    path.join(app.getAppPath(), '.devdata')
-  ].filter(Boolean) as string[]
+  // 老版本用过的目录（有存档才算）
+  const legacySaves = [legacyWinDir, appDataDir].filter(hasExistingSave)
+  const marker = readDataDirMarker()
 
-  for (const dir of candidates) {
+  const candidates: string[] = [process.env.SODIUM_PET_HOME as string, marker]
+  if (!app.isPackaged && isWin) candidates.push(legacyWinDir)
+
+  if (isWin && app.isPackaged) {
+    // 绿色版：exe 同目录优先。
+    // 但如果 exe 目录是新的、旧目录里有存档，先把旧数据复制过来（保留旧目录），
+    // 复制失败才回退去用旧目录，避免“升级丢档”。
+    if (!hasExistingSave(exeDir) && legacySaves.length > 0) {
+      if (!migrateInto(exeDir, legacySaves[0])) candidates.push(...legacySaves)
+    }
+    candidates.push(exeDir)
+  }
+
+  candidates.push(...legacySaves, appDataDir, path.join(app.getAppPath(), '.devdata'))
+
+  for (const dir of candidates.filter(Boolean)) {
     try {
       fs.mkdirSync(path.join(dir, 'data'), { recursive: true })
       const probe = path.join(dir, 'data', '.probe')
@@ -98,6 +123,7 @@ try {
   app.setPath('userData', path.join(HOME, 'data'))
   app.setPath('sessionData', path.join(HOME, 'cache'))
   app.setPath('logs', path.join(HOME, 'logs'))
+  fs.mkdirSync(path.join(HOME, 'logs'), { recursive: true })
 } catch {
   // 极端情况下继续用默认路径
 }
@@ -378,7 +404,9 @@ function registerProtocol(): void {
       }
 
       if (!fs.existsSync(abs)) {
-        console.warn('[pet://] 文件不存在:', url.href)
+        // catalog/music 这些首次启动本来就没有，不用刷日志
+        const optional = /^\/(catalog|music|photos|files|music-playlist)\.json$/.test(url.pathname)
+        if (!optional) console.warn('[pet://] 文件不存在:', url.href)
         return new Response('not found: ' + url.pathname, { status: 404 })
       }
       return await net.fetch(pathToFileURL(abs).toString())
@@ -2576,7 +2604,21 @@ function stopDrag(): void {
 // ---------------------------------------------------------------- 生命周期
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
-  app.quit()
+  // 别静默退出：同目录已经开着一个了，直接告诉用户
+  app.whenReady().then(() => {
+    try {
+      dialog.showMessageBoxSync({
+        type: 'info',
+        title: '小钠已经在运行',
+        message: '已经有一个小钠在运行了（同一个数据目录）。',
+        detail: '数据目录：' + HOME + '\n\n如果你想同时跑两个不同版本，请让它们各自使用不同的数据目录。',
+        buttons: ['好']
+      })
+    } catch {
+      /* 极端情况下忽略 */
+    }
+    app.quit()
+  })
 } else {
   app.on('second-instance', () => mainWindow?.show())
 

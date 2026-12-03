@@ -70,6 +70,15 @@
 
 > 需要 Windows 10/11 x64。
 
+## 分发 / 部署注意
+
+- **未做代码签名**：双击会弹「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」即可。企业机如果开了「仅运行签名应用」策略会直接拦下，这种情况只能采购 OV/EV 证书签名，或让 IT 加白名单。
+- **压缩包来自网络**：可能带 MOTW 标记，必要时在目标机对 `SodiumPet.exe` 和 `resources\app.asar` 执行一次 `Unblock-File`。
+- **系统要求**：Windows 10 1809+ / Windows 11 x64。Win7 / 8.1 和 ARM64 不支持（Electron 45 的限制）。
+- **需要联网**：AI 对话 / 联网搜索默认走 `api.deepseek.com`，要在 设置 → AI 填 API Key；完全离线时只有本地台词。API Key 现在用系统凭据加密存盘（Windows DPAPI）。
+- **升级 / 换盘**：新版默认用 exe 同目录。如果检测到旧数据目录（`E:\SodiumPet`、`%APPDATA%\SodiumPet`）且有存档，会先把旧数据**复制**到新目录再启动，旧目录保留。想指定位置：设置 → 存档 →「更改…」，或设环境变量 `SODIUM_PET_HOME`。
+- **同机跑两个版本**：默认共用同一数据目录，第二个实例会提示「小钠已经在运行」；需要并存就给它们设不同的 `SODIUM_PET_HOME`。
+
 ## 从源码构建
 
 ```bash

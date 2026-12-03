@@ -21,7 +21,7 @@ if (!fs.existsSync(seven)) {
 }
 
 if (fs.existsSync(out)) fs.rmSync(out, { force: true })
-const r = spawnSync(seven, ['a', '-tzip', '-mx=7', out, '*'], { cwd: src, stdio: 'inherit' })
+const r = spawnSync(seven, ['a', '-tzip', '-mx=7', '-mcu=on', out, '*'], { cwd: src, stdio: 'inherit' })
 if (r.status !== 0) {
   console.error('[zip] 7za 失败，退出码 ' + r.status)
   process.exit(1)

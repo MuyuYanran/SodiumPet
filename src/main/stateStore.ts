@@ -15,6 +15,7 @@ import {
   type PetSave
 } from '../shared/petState'
 import { DEFAULT_LLM, BUILTIN_PERSONA, type LlmConfig } from '../shared/llm'
+import { safeStorage } from 'electron'
 import { ACHIEVEMENTS } from '../shared/achievements'
 import { presetsFor, type PresetDialogue } from '../shared/dialogue'
 
@@ -77,7 +78,16 @@ export class StateStore {
   private loadLlm(): LlmConfig {
     try {
       const raw = fs.readFileSync(this.llmFile, 'utf8')
-      return this.normalizeLlm({ ...DEFAULT_LLM, ...(JSON.parse(raw) as Partial<LlmConfig>) })
+      const data = JSON.parse(raw) as Partial<LlmConfig> & { apiKeyEnc?: string }
+      let apiKey = data.apiKey ?? ''
+      if (data.apiKeyEnc) {
+        try {
+          apiKey = safeStorage.decryptString(Buffer.from(data.apiKeyEnc, 'base64'))
+        } catch (err) {
+          console.warn('[llm] 解密 API Key 失败（换过系统账号或机器？），需要重新填一次', err)
+        }
+      }
+      return this.normalizeLlm({ ...DEFAULT_LLM, ...data, apiKey })
     } catch {
       return this.normalizeLlm({ ...DEFAULT_LLM })
     }
@@ -98,7 +108,20 @@ export class StateStore {
   setLlm(patch: Partial<LlmConfig>): LlmConfig {
     this.llm = { ...this.llm, ...patch }
     try {
-      fs.writeFileSync(this.llmFile, JSON.stringify(this.llm, null, 2), 'utf8')
+      // API Key 用系统凭据加密（Windows DPAPI），不再明文写盘
+      const out: Record<string, unknown> = { ...this.llm }
+      const key = String(out.apiKey ?? '')
+      if (key) {
+        try {
+          if (safeStorage.isEncryptionAvailable()) {
+            out.apiKeyEnc = safeStorage.encryptString(key).toString('base64')
+            out.apiKey = ''
+          }
+        } catch {
+          /* 加密不可用时保持明文，至少能继续用 */
+        }
+      }
+      fs.writeFileSync(this.llmFile, JSON.stringify(out, null, 2), 'utf8')
     } catch (err) {
       console.error('[llm] 保存失败', err)
     }
