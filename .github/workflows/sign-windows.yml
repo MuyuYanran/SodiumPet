@@ -107,12 +107,23 @@ jobs:
           Move-Item signed release/win-unpacked
           node scripts/make-zip.mjs
 
+      - name: Write checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem release/SodiumPet-*-win64.zip | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)" | Out-File -Encoding utf8 "$($_.FullName).sha256"
+            Write-Host "$($_.Name)  $hash"
+          }
+
       - name: Attach signed zip to release
         if: ${{ inputs.attach_to_release }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
-          files: release/SodiumPet-*-win64.zip
+          files: |
+            release/SodiumPet-*-win64.zip
+            release/SodiumPet-*-win64.zip.sha256
           overwrite_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -121,4 +132,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SodiumPet-win-signed
-          path: release/SodiumPet-*-win64.zip
+          path: |
+            release/SodiumPet-*-win64.zip
+            release/SodiumPet-*-win64.zip.sha256
