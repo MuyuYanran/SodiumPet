@@ -1,11 +1,23 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; img-src 'self' pet: data: blob:; media-src 'self' pet: http://127.0.0.1:* blob: data:; connect-src 'self' pet: ws: http://localhost:* http://127.0.0.1:*; script-src 'self' pet: 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline';"
+      content="default-src 'self'; img-src 'self' pet: data: blob:; media-src 'self' pet: http://127.0.0.1:* blob: data:; connect-src 'self' pet: ws: http://localhost:* http://127.0.0.1:*; script-src 'self' pet: 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';"
     />
+    <!--
+      CSP 说明（相对上游的改动与取舍）：
+      - script-src 必须保留 pet: —— Live2D Cubism Core 通过
+        pet://lib/live2dcubismcore.min.js 以 <script> 方式加载，
+        去掉会导致模型完全无法初始化（已实测回归）。
+      - 因此改为在「协议处理器」层面收口：pet:// 的 skins 根目录
+        只允许静态资源扩展名（见 main/index.ts 的 MIME 白名单），
+        即使皮肤目录被放入 .html/.js 也无法被当作脚本执行。
+      - 新增 object-src / base-uri / form-action / frame-src 的 none 限制。
+      - 'unsafe-eval' 保留：PixiJS 6 与 Live2D Cubism Core 运行时需要，
+        风险由 contextIsolation + IPC 来源校验 + 窗口硬化共同约束。
+    -->
     <title>小钠</title>
   </head>
   <body>

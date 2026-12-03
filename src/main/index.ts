@@ -31,17 +31,38 @@ import { DESIGN_H, DESIGN_W, type PetConfig } from '../shared/petState'
 import { pickBark, pickClickBark, type BarkState } from '../shared/barks'
 import { ChatService } from './llm'
 import { chatEffect, suggestions } from '../shared/dialogue'
+import { guardedHandle, guardedOn, trustContents } from './ipcGuard'
+import { resolveUnder } from './pathGuard'
 
 // ---------------------------------------------------------------- 数据目录
 // 优先级（都能写才用，逐级回退）：
 //   1. SODIUM_PET_HOME 环境变量（想放哪个盘都行）
-//   2. 开发环境：E:\SodiumPet
-//   3. 升级用户：原来就有存档的目录（E:\SodiumPet 或 %APPDATA%\SodiumPet），避免升级后“丢档”
-//   4. 绿色版：exe 同目录（解压到哪，data / cache / skins 就生成在哪）
+//   2. 便携模式：exe 同目录存在 portable.txt 标记时，强制用 exe 同目录
+//   3. 绿色版：exe 同目录（解压到哪，data / cache / skins 就生成在哪）
+//   4. 升级用户：原目录里已有存档则继续用，避免升级丢档
 //   5. 兜底：系统数据目录 → 开发目录
+//
+// 相对上游的关键修复：
+//   上游把「老用户目录」排在「exe 同目录」之前，导致只要机器上曾经存在
+//   E:\SodiumPet 或 %APPDATA%\SodiumPet 的存档，全新解压到别的盘也仍然
+//   写老目录，"解压到哪数据就在哪"的承诺对升级用户失效。
+//   这里改为：便携标记 > exe 同目录 > 老目录迁移，保证「装在哪写在哪」，
+//   同时用 migrateLegacyData 把老存档迁移过来，不丢数据。
 function hasExistingSave(dir: string): boolean {
   try {
     return fs.existsSync(path.join(dir, 'data', 'profiles'))
+  } catch {
+    return false
+  }
+}
+
+function isWritableDir(dir: string): boolean {
+  try {
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true })
+    const probe = path.join(dir, 'data', '.probe')
+    fs.writeFileSync(probe, 'ok')
+    fs.unlinkSync(probe)
+    return true
   } catch {
     return false
   }
@@ -51,31 +72,36 @@ function resolveHome(): string {
   const isWin = process.platform === 'win32'
   const exeDir = isWin ? path.dirname(app.getPath('exe')) : ''
   const appDataDir = path.join(app.getPath('appData'), 'SodiumPet')
-  const legacyWinDir = 'E:\\SodiumPet'
+  const devDir = path.join(app.getAppPath(), '.devdata')
 
-  const candidates = [
-    process.env.SODIUM_PET_HOME,
-    // 开发环境沿用固定目录
-    !app.isPackaged && isWin ? legacyWinDir : '',
-    // 老用户：原目录里已有存档就继续用
-    isWin && hasExistingSave(legacyWinDir) ? legacyWinDir : '',
-    hasExistingSave(appDataDir) ? appDataDir : '',
-    // 绿色版优先放在 exe 旁边
-    isWin && app.isPackaged ? exeDir : '',
-    appDataDir,
-    path.join(app.getAppPath(), '.devdata')
-  ].filter(Boolean) as string[]
+  // 便携模式标记：与 exe 同级的 portable.txt
+  const portableMark = exeDir ? path.join(exeDir, 'portable.txt') : ''
+  const forcePortable = !!portableMark && fs.existsSync(portableMark)
+
+  const candidates: string[] = []
+  const push = (d?: string | null): void => {
+    if (d && !candidates.includes(d)) candidates.push(d)
+  }
+
+  push(process.env.SODIUM_PET_HOME)
+
+  if (forcePortable && exeDir) {
+    // 便携标记优先，且只认 exe 同目录
+    push(exeDir)
+  } else {
+    // 绿色版优先：打包后装在哪写在哪
+    if (app.isPackaged && exeDir) push(exeDir)
+    // 开发环境：源码目录下的 .devdata，避免污染真实用户数据
+    if (!app.isPackaged) push(devDir)
+    // 老用户：原目录已有存档则继续用（仅在 exe 同目录不可写时生效）
+    if (hasExistingSave(appDataDir)) push(appDataDir)
+  }
+
+  push(appDataDir)
+  push(devDir)
 
   for (const dir of candidates) {
-    try {
-      fs.mkdirSync(path.join(dir, 'data'), { recursive: true })
-      const probe = path.join(dir, 'data', '.probe')
-      fs.writeFileSync(probe, 'ok')
-      fs.unlinkSync(probe)
-      return dir
-    } catch {
-      // 试下一个
-    }
+    if (isWritableDir(dir)) return dir
   }
   return app.getPath('userData')
 }
@@ -112,6 +138,18 @@ let bubbleWindow: BrowserWindow | null = null
 let bubbleTimer: NodeJS.Timeout | null = null
 let tray: Tray | null = null
 let quitting = false
+
+/** 统一安全策略：禁新窗口、禁外部导航、禁 webview 挂载、拒绝所有权限申请 */
+function hardenWindow(win: BrowserWindow): void {
+  const wc = win.webContents
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+  wc.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file://')) e.preventDefault()
+  })
+  wc.on('will-attach-webview', (e) => e.preventDefault())
+  wc.session.setPermissionRequestHandler((_w, _p, cb) => cb(false))
+  wc.session.setPermissionCheckHandler(() => false)
+}
 
 function sanitizeId(name: string): string {
   const s = String(name).replace(/[\\/:*?"<>|]/g, '_').trim()
@@ -156,6 +194,56 @@ function migrateLegacyData(): void {
 }
 
 migrateLegacyData()
+
+/**
+ * 跨目录存档接管：当当前 HOME 里还没有存档，而旧目录里有，
+ * 就把旧目录的 data/profiles 复制过来，实现「换盘安装不丢档」。
+ *
+ * 与上游的区别：上游靠「继续写老目录」避免丢档，代价是装在哪不写在哪；
+ * 这里改为一次性复制接管，之后完全由新目录负责。
+ */
+function adoptLegacySaveIfAny(): void {
+  const isWin = process.platform === 'win32'
+  if (!isWin) return
+  const currentProfiles = path.join(HOME, 'data', 'profiles')
+  // 历史版本曾在 D~Z 任意盘根目录使用 <盘>:\SodiumPet 作为数据目录，
+  // 这里统一枚举所有存在的候选，而不是写死某个盘符。
+  const legacyDirs: string[] = []
+  const appDataLegacy = path.join(app.getPath('appData'), 'SodiumPet')
+  legacyDirs.push(appDataLegacy)
+  for (const letter of 'DEFGHIJKLMNOPQRSTUVWXYZ') {
+    const d = `${letter}:\\SodiumPet`
+    if (fs.existsSync(d)) legacyDirs.push(d)
+  }
+
+  // 当前已有存档就不接管
+  try {
+    if (fs.existsSync(currentProfiles) && fs.readdirSync(currentProfiles).length > 0) return
+  } catch {
+    /* 忽略 */
+  }
+
+  for (const legacy of legacyDirs) {
+    if (path.resolve(legacy) === path.resolve(HOME)) continue
+    const src = path.join(legacy, 'data', 'profiles')
+    if (!hasExistingSave(legacy)) continue
+    try {
+      fs.cpSync(src, currentProfiles, { recursive: true })
+      // 顺带接管皮肤与配置
+      const legacySkins = path.join(legacy, 'skins')
+      const curSkins = path.join(HOME, 'skins')
+      if (fs.existsSync(legacySkins) && !fs.existsSync(curSkins)) {
+        fs.cpSync(legacySkins, curSkins, { recursive: true })
+      }
+      console.log('[migrate] 已从旧目录接管存档:', legacy)
+      return
+    } catch (err) {
+      console.warn('[migrate] 接管失败', legacy, err)
+    }
+  }
+}
+
+adoptLegacySaveIfAny()
 
 // 载入用户编辑过的物品 / 活动目录
 try {
@@ -230,6 +318,37 @@ function isInside(root: string, target: string): boolean {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
 }
 
+/**
+ * pet:// 各宿主允许的扩展名白名单。
+ *
+ * 背景：CSP 的 script-src 必须包含 pet:（Live2D 核心库以 <script> 加载），
+ * 因此不能在 CSP 层禁止脚本；改为在协议层按「宿主 + 扩展名」限制，
+ * 使 skins / photos / stickers / data 这些用户可写目录无法提供
+ * .html / .js / .mjs 等可执行内容。
+ */
+const HOST_EXT_ALLOW: Record<string, string[]> = {
+  // 皮肤：模型本体、贴图、配置
+  skins: ['.json', '.png', '.jpg', '.jpeg', '.webp', '.moc3', '.wav', '.mp3', '.ogg'],
+  // 内置贴纸：只读，仅图片
+  stickers: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'],
+  // 用户图库：仅图片
+  photos: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'],
+  // 应用数据：图标等图片 + 配置 + 文本
+  data: ['.json', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.txt', '.md', '.css'],
+  // Live2D 运行时核心库（打包资源，非用户可写）
+  lib: ['.js', '.mjs', '.wasm', '.json']
+}
+
+function isAllowedForHost(host: string, abs: string): boolean {
+  const allow = HOST_EXT_ALLOW[host]
+  if (!allow) return true
+  const ext = path.extname(abs).toLowerCase()
+  // 无扩展名文件一律拒绝（避免绕过白名单）
+  if (!ext) return false
+  return allow.includes(ext)
+}
+
+
 function registerProtocol(): void {
   protocol.handle('pet', async (request) => {
     try {
@@ -262,6 +381,13 @@ function registerProtocol(): void {
         return new Response('not found', { status: 404 })
       }
       if (!isInside(root, abs)) return new Response('forbidden', { status: 403 })
+
+      // 修复：皮肤/图库/贴纸等目录允许用户自行放入文件，
+      // 若直接把 .html/.js 交给渲染进程，在 CSP 允许 pet: 的前提下
+      // 会被当作可执行脚本加载。此处按宿主类型做扩展名白名单。
+      if (!isAllowedForHost(url.host, abs)) {
+        return new Response('forbidden', { status: 403 })
+      }
 
       // 音频需要 Range 支持，才能拖动进度条 / 正常播放
       if (url.host === 'music' && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
@@ -385,9 +511,17 @@ function createWindow(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      webSecurity: true,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      spellcheck: false,
     }
   })
+  trustContents(mainWindow.webContents)
+  hardenWindow(mainWindow)
 
   mainWindow.setAlwaysOnTop(true, 'screen-saver')
   mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
@@ -775,9 +909,17 @@ function createBubbleWindow(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      webSecurity: true,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      spellcheck: false,
     }
   })
+  trustContents(bubbleWindow.webContents)
+  hardenWindow(bubbleWindow)
   bubbleWindow.setIgnoreMouseEvents(true, { forward: true })
   bubbleWindow.setAlwaysOnTop(true, 'screen-saver')
   bubbleWindow.loadFile(path.join(__dirname, '../renderer/index.html'), {
@@ -1123,9 +1265,17 @@ function createMenuWindow(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      webSecurity: true,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      spellcheck: false,
     }
   })
+  trustContents(menuWindow.webContents)
+  hardenWindow(menuWindow)
   menuWindow.setAlwaysOnTop(true, 'screen-saver')
   menuWindow.loadFile(path.join(__dirname, '../renderer/index.html'), {
     query: { view: 'menu' }
@@ -1272,9 +1422,16 @@ function createMusicWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      webSecurity: false
+      webSecurity: true,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      spellcheck: false,
     }
   })
+  trustContents(musicWindow.webContents)
+  hardenWindow(musicWindow)
   musicWindow.loadFile(path.join(__dirname, '../renderer/index.html'), {
     query: { view: 'music' }
   })
@@ -1300,9 +1457,17 @@ function createLyricWindow(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      webSecurity: true,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      spellcheck: false,
     }
   })
+  trustContents(lyricWindow.webContents)
+  hardenWindow(lyricWindow)
   lyricWindow.setAlwaysOnTop(true, 'screen-saver')
   lyricWindow.setIgnoreMouseEvents(false)
   lyricWindow.loadFile(path.join(__dirname, '../renderer/index.html'), {
@@ -1332,9 +1497,17 @@ function createEditorWindow(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      webSecurity: true,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      spellcheck: false,
     }
   })
+  trustContents(editorWindow.webContents)
+  hardenWindow(editorWindow)
   editorWindow.loadFile(path.join(__dirname, '../renderer/index.html'), {
     query: { view: 'editor' }
   })
@@ -1363,9 +1536,17 @@ function createDetailWindow(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      webSecurity: true,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      spellcheck: false,
     }
   })
+  trustContents(detailWindow.webContents)
+  hardenWindow(detailWindow)
   detailWindow.loadFile(path.join(__dirname, '../renderer/index.html'), {
     query: { view: 'detail' }
   })
@@ -1394,9 +1575,17 @@ function createStorageWindow(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      webSecurity: true,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      spellcheck: false,
     }
   })
+  trustContents(storageWindow.webContents)
+  hardenWindow(storageWindow)
   storageWindow.loadFile(path.join(__dirname, '../renderer/index.html'), {
     query: { view: 'storage' }
   })
@@ -1589,9 +1778,17 @@ function createChatBar(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      webSecurity: true,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      spellcheck: false,
     }
   })
+  trustContents(chatBar.webContents)
+  hardenWindow(chatBar)
   chatBar.setAlwaysOnTop(true, 'screen-saver')
   chatBar.loadFile(path.join(__dirname, '../renderer/index.html'), {
     query: { view: 'chat' }
@@ -1644,9 +1841,17 @@ function createPanel(tab?: string, arg?: string): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      webSecurity: true,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      spellcheck: false,
     }
   })
+  trustContents(panelWindow.webContents)
+  hardenWindow(panelWindow)
 
   panelWindow.loadFile(path.join(__dirname, '../renderer/index.html'), {
     query: tab ? (arg ? { view: 'panel', tab, arg } : { view: 'panel', tab }) : { view: 'panel' }
@@ -1787,11 +1992,11 @@ function createTray(): void {
 
 // ---------------------------------------------------------------- IPC
 function registerIpc(): void {
-  ipcMain.on('pet:drag:start', () => startDrag())
-  ipcMain.on('pet:drag:end', () => stopDrag())
+  guardedOn(ipcMain, 'pet:drag:start', () => startDrag())
+  guardedOn(ipcMain, 'pet:drag:end', () => stopDrag())
 
-  ipcMain.handle('pet:state:get', () => store.snapshot())
-  ipcMain.handle('pet:action', (_e, name: string, payload?: unknown) => {
+  guardedHandle(ipcMain, 'pet:state:get', () => store.snapshot())
+  guardedHandle(ipcMain, 'pet:action', (_e, name: string, payload?: unknown) => {
     const result = store.action(String(name), payload)
     if (String(name) === 'use' && result.ok) {
       const item = itemById(String(payload))
@@ -1807,12 +2012,12 @@ function registerIpc(): void {
     }
     return result
   })
-  ipcMain.handle('pet:mods:list', () => {
+  guardedHandle(ipcMain, 'pet:mods:list', () => {
     const modsDir = path.join(HOME, 'data', 'mods')
     fs.mkdirSync(modsDir, { recursive: true })
     return fs.readdirSync(modsDir).filter((n) => n.endsWith('.json'))
   })
-  ipcMain.handle('pet:mods:add', async () => {
+  guardedHandle(ipcMain, 'pet:mods:add', async () => {
     const res = await dialog.showOpenDialog({
       title: '选择 MOD 文件（.json）',
       properties: ['openFile'],
@@ -1838,15 +2043,15 @@ function registerIpc(): void {
       return { ok: false, message: 'MOD 解析失败：' + String(err), mods: [] }
     }
   })
-  ipcMain.handle('pet:mods:remove', (_e, name: string) => {
+  guardedHandle(ipcMain, 'pet:mods:remove', (_e, name: string) => {
     const modsDir = path.join(HOME, 'data', 'mods')
     const target = path.join(modsDir, String(name))
     if (target.startsWith(modsDir)) fs.rmSync(target, { force: true })
     return fs.readdirSync(modsDir).filter((n) => n.endsWith('.json'))
   })
 
-  ipcMain.handle('pet:chat:presets', () => store.getAvailablePresets(currentFlavor()))
-  ipcMain.handle('pet:chat:preset', (_e, id: string) => {
+  guardedHandle(ipcMain, 'pet:chat:presets', () => store.getAvailablePresets(currentFlavor()))
+  guardedHandle(ipcMain, 'pet:chat:preset', (_e, id: string) => {
     const preset = findPreset(String(id))
     if (!preset) return { ok: false, message: '没有这个预设' }
     const snap = store.snapshot()
@@ -1876,16 +2081,16 @@ function registerIpc(): void {
       }))
     }
   })
-  ipcMain.handle('pet:bubble:current', () => currentBubble)
-  ipcMain.handle('pet:llm:get', () => store.maskedLlm())
-  ipcMain.handle('pet:llm:set', (_e, patch: Record<string, unknown>) => {
+  guardedHandle(ipcMain, 'pet:bubble:current', () => currentBubble)
+  guardedHandle(ipcMain, 'pet:llm:get', () => store.maskedLlm())
+  guardedHandle(ipcMain, 'pet:llm:set', (_e, patch: Record<string, unknown>) => {
     const before = store.getLlm().activePersona
     const next = store.setLlm(patch as never)
     // 换人设卡等于换人格，旧上下文不能带过去
     if (patch && 'activePersona' in patch && next.activePersona !== before) chatService.reset()
     return next
   })
-  ipcMain.handle('pet:chat', async (_e, text: string) => {
+  guardedHandle(ipcMain, 'pet:chat', async (_e, text: string) => {
     const t = String(text ?? '').trim().slice(0, 300)
     if (!t) return { ok: false, reply: '' }
     say('（思考中…）', 1200)
@@ -1975,11 +2180,11 @@ function registerIpc(): void {
       return { ok: false, reply: fallback }
     }
   })
-  ipcMain.handle('pet:config:get', () => store.getConfig())
-  ipcMain.handle('pet:config:set', (_e, patch: Partial<PetConfig>) => store.setConfig(patch))
+  guardedHandle(ipcMain, 'pet:config:get', () => store.getConfig())
+  guardedHandle(ipcMain, 'pet:config:set', (_e, patch: Partial<PetConfig>) => store.setConfig(patch))
 
-  ipcMain.handle('pet:photos:list', () => media.photos)
-  ipcMain.handle('pet:photos:import', async () => {
+  guardedHandle(ipcMain, 'pet:photos:list', () => media.photos)
+  guardedHandle(ipcMain, 'pet:photos:import', async () => {
     const res = await dialog.showOpenDialog({
       title: '导入照片',
       properties: ['openFile', 'multiSelections'],
@@ -1999,46 +2204,47 @@ function registerIpc(): void {
     broadcastMedia()
     return media.photos
   })
-  ipcMain.handle('pet:photos:capture', async () => {
+  guardedHandle(ipcMain, 'pet:photos:capture', async () => {
     await capturePhoto()
     return media.photos
   })
-  ipcMain.handle('pet:photos:fav', (_e, id: string) => {
+  guardedHandle(ipcMain, 'pet:photos:fav', (_e, id: string) => {
     media.toggleFavorite(String(id))
     broadcastMedia()
     return media.photos
   })
-  ipcMain.handle('pet:photos:del', (_e, id: string) => {
+  guardedHandle(ipcMain, 'pet:photos:del', (_e, id: string) => {
     media.removePhoto(String(id))
     broadcastMedia()
     return media.photos
   })
-  ipcMain.handle('pet:photos:cat', (_e, id: string, cat: string) => {
+  guardedHandle(ipcMain, 'pet:photos:cat', (_e, id: string, cat: string) => {
     media.setCategory(String(id), String(cat))
     broadcastMedia()
     return media.photos
   })
-  ipcMain.handle('pet:photos:open', (_e, id: string) => {
+  guardedHandle(ipcMain, 'pet:photos:open', (_e, id: string) => {
     const p = media.photos.find((x) => x.id === String(id))
     if (p) shell.showItemInFolder(path.join(media.photoDir, p.file))
   })
-  ipcMain.handle('pet:files:list', () => media.files)
-  ipcMain.handle('pet:files:open', (_e, name: string) => {
-    const target = path.join(media.fileDir, String(name))
-    if (target.startsWith(media.fileDir)) void shell.openPath(target)
+  guardedHandle(ipcMain, 'pet:files:list', () => media.files)
+  guardedHandle(ipcMain, 'pet:files:open', (_e, name: string) => {
+    // 修复：原 startsWith 前缀比较可被 "…\files-evil\x" 绕过，改用严格包含校验
+    const target = resolveUnder(media.fileDir, String(name))
+    if (target && fs.existsSync(target)) void shell.openPath(target)
   })
-  ipcMain.handle('pet:files:del', (_e, name: string) => {
+  guardedHandle(ipcMain, 'pet:files:del', (_e, name: string) => {
     media.removeFile(String(name))
     broadcastMedia()
     return media.files
   })
-  ipcMain.handle('pet:daily:special', () => {
+  guardedHandle(ipcMain, 'pet:daily:special', () => {
     const sp = dailySpecial()
     const item = itemById(sp.itemId)
     return { ...sp, name: item?.name ?? '', origin: item?.price ?? 0, claimed: store.snapshot().dailyGiftDay === sp.day }
   })
-  ipcMain.handle('pet:daily:gift', () => store.claimDaily())
-  ipcMain.handle('pet:birthday:set', (_e, day: string) => store.setBirthday(String(day)))
+  guardedHandle(ipcMain, 'pet:daily:gift', () => store.claimDaily())
+  guardedHandle(ipcMain, 'pet:birthday:set', (_e, day: string) => store.setBirthday(String(day)))
   let elementInfoCache: Record<string, string> = {}
   try {
     const cachePath = path.join(HOME, 'data', 'element-info.json')
@@ -2047,7 +2253,7 @@ function registerIpc(): void {
     elementInfoCache = {}
   }
 
-  ipcMain.handle('pet:element:info', async (_e, z: number, name: string, symbol: string) => {
+  guardedHandle(ipcMain, 'pet:element:info', async (_e, z: number, name: string, symbol: string) => {
     const key = String(z)
     if (elementInfoCache[key]) return { text: elementInfoCache[key], cached: true }
     const q = `${name}元素 ${symbol} 物理性质 化学性质 特征`
@@ -2066,7 +2272,7 @@ function registerIpc(): void {
     return { text, cached: false }
   })
 
-  ipcMain.handle('pet:icon:import', async () => {
+  guardedHandle(ipcMain, 'pet:icon:import', async () => {
     const res = await dialog.showOpenDialog({
       title: '选择图标图片',
       properties: ['openFile'],
@@ -2087,8 +2293,8 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('pet:catalog:get', () => snapshotCatalog())
-  ipcMain.handle('pet:catalog:save', (_e, data: unknown) => {
+  guardedHandle(ipcMain, 'pet:catalog:get', () => snapshotCatalog())
+  guardedHandle(ipcMain, 'pet:catalog:save', (_e, data: unknown) => {
     try {
       const catalogPath = path.join(HOME, 'data', 'catalog.json')
       fs.writeFileSync(catalogPath, JSON.stringify(data, null, 2), 'utf8')
@@ -2102,26 +2308,26 @@ function registerIpc(): void {
       return { ok: false, message: '保存失败：' + String(err) }
     }
   })
-  ipcMain.on('pet:editor:open', () => createEditorWindow())
-  ipcMain.handle('pet:daily:buy', () => {
+  guardedOn(ipcMain, 'pet:editor:open', () => createEditorWindow())
+  guardedHandle(ipcMain, 'pet:daily:buy', () => {
     const sp = dailySpecial()
     return store.buySpecial(sp.itemId, sp.price)
   })
-  ipcMain.handle('pet:profiles:list', () => listProfiles())
-  ipcMain.handle('pet:profiles:create', (_e, name: string, skinId: string) => {
+  guardedHandle(ipcMain, 'pet:profiles:list', () => listProfiles())
+  guardedHandle(ipcMain, 'pet:profiles:create', (_e, name: string, skinId: string) => {
     const id = sanitizeId(String(name))
     const skin = sanitizeId(String(skinId)) || 'xiaona'
     fs.mkdirSync(path.join(HOME, 'data', 'profiles', id), { recursive: true })
     writeProfileMeta(id, { name: String(name).trim() || id, skinId: skin, flavor: skinFlavorOf(skin) })
     return listProfiles()
   })
-  ipcMain.handle('pet:profiles:rename', (_e, id: string, name: string) => {
+  guardedHandle(ipcMain, 'pet:profiles:rename', (_e, id: string, name: string) => {
     const pid = sanitizeId(String(id))
     writeProfileMeta(pid, { name: String(name).trim() || pid })
     if (pid === profileId) store.renamePet(String(name))
     return listProfiles()
   })
-  ipcMain.handle('pet:profiles:del', (_e, id: string) => {
+  guardedHandle(ipcMain, 'pet:profiles:del', (_e, id: string) => {
     const pid = sanitizeId(String(id))
     if (pid === profileId) return listProfiles()
     const target = path.join(HOME, 'data', 'profiles', pid)
@@ -2131,7 +2337,7 @@ function registerIpc(): void {
     return listProfiles()
   })
 
-  ipcMain.handle('pet:profiles:switch', (_e, id: string) => {
+  guardedHandle(ipcMain, 'pet:profiles:switch', (_e, id: string) => {
     const target = path.join(HOME, 'data', 'profiles', sanitizeId(String(id)))
     if (!fs.existsSync(target)) return listProfiles()
     store.setConfig({ profile: sanitizeId(String(id)) })
@@ -2163,13 +2369,13 @@ function registerIpc(): void {
     return listProfiles()
   })
 
-  ipcMain.handle('pet:skins:list', () => listSkins())
-  ipcMain.handle('pet:skins:import', () => {
+  guardedHandle(ipcMain, 'pet:skins:list', () => listSkins())
+  guardedHandle(ipcMain, 'pet:skins:import', () => {
     void shell.openPath(userSkins())
     scanSkinsForNew()
     return listSkins()
   })
-  ipcMain.handle('pet:skins:import:legacy', async () => {
+  guardedHandle(ipcMain, 'pet:skins:import:legacy', async () => {
     const res = await dialog.showOpenDialog({
       title: '选择 Live2D 模型文件夹（需包含 .model3.json）',
       properties: ['openDirectory']
@@ -2201,7 +2407,7 @@ function registerIpc(): void {
     fs.writeFileSync(path.join(target, 'skin.json'), JSON.stringify(skin, null, 2), 'utf8')
     return listSkins()
   })
-  ipcMain.handle('pet:skin:calibrate', (_e, id: string, cal: unknown) => {
+  guardedHandle(ipcMain, 'pet:skin:calibrate', (_e, id: string, cal: unknown) => {
     const p = path.join(userSkins(), sanitizeId(String(id)), 'skin.json')
     try {
       const m = JSON.parse(fs.readFileSync(p, 'utf8'))
@@ -2213,7 +2419,7 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('pet:skins:rename', (_e, id: string, name: string) => {
+  guardedHandle(ipcMain, 'pet:skins:rename', (_e, id: string, name: string) => {
     const p = path.join(userSkins(), sanitizeId(String(id)), 'skin.json')
     try {
       const m = JSON.parse(fs.readFileSync(p, 'utf8'))
@@ -2225,7 +2431,7 @@ function registerIpc(): void {
     return listSkins()
   })
 
-  ipcMain.handle('pet:skins:switch', (_e, id: string) => {
+  guardedHandle(ipcMain, 'pet:skins:switch', (_e, id: string) => {
     if (!listSkins().some((s) => s.id === String(id))) return listSkins()
     store.setConfig({ currentSkin: String(id) })
     applyConfig(store.getConfig())
@@ -2233,7 +2439,7 @@ function registerIpc(): void {
     return listSkins()
   })
 
-  ipcMain.handle('pet:ws:list', () => {
+  guardedHandle(ipcMain, 'pet:ws:list', () => {
     const dir = path.join(HOME, 'data', 'workspace')
     fs.mkdirSync(dir, { recursive: true })
     return fs.readdirSync(dir).map((name) => ({
@@ -2241,45 +2447,47 @@ function registerIpc(): void {
       size: fs.statSync(path.join(dir, name)).size
     }))
   })
-  ipcMain.handle('pet:ws:del', (_e, name: string) => {
+  guardedHandle(ipcMain, 'pet:ws:del', (_e, name: string) => {
     const dir = path.join(HOME, 'data', 'workspace')
     const target = path.join(dir, String(name))
     if (target.startsWith(dir)) fs.rmSync(target, { force: true })
     return fs.readdirSync(dir).map((n) => ({ name: n, size: fs.statSync(path.join(dir, n)).size }))
   })
-  ipcMain.handle('pet:ws:open', () => {
+  guardedHandle(ipcMain, 'pet:ws:open', () => {
     const dir = path.join(HOME, 'data', 'workspace')
     fs.mkdirSync(dir, { recursive: true })
     void shell.openPath(dir)
   })
 
   // 数据目录：设置里展示 + 一键打开
-  ipcMain.handle('pet:data:info', () => ({
+  guardedHandle(ipcMain, 'pet:data:info', () => ({
     home: HOME,
     portable: process.platform === 'win32' && path.dirname(app.getPath('exe')) === HOME
   }))
-  ipcMain.on('pet:data:open', () => void shell.openPath(HOME))
-  ipcMain.handle('pet:hotkey:get', () => petHotkey)
+  guardedOn(ipcMain, 'pet:data:open', () => void shell.openPath(HOME))
+  guardedHandle(ipcMain, 'pet:hotkey:get', () => petHotkey)
 
-  ipcMain.handle('pet:kb:list', () => kb.list())
-  ipcMain.handle('pet:kb:add', (_e, name: string) => {
-    const src = path.join(media.fileDir, String(name))
-    if (src.startsWith(media.fileDir) && fs.existsSync(src)) kb.addFromFile(src)
+  guardedHandle(ipcMain, 'pet:kb:list', () => kb.list())
+  guardedHandle(ipcMain, 'pet:kb:add', (_e, name: string) => {
+    // 修复：同 files:open，前缀比较不可靠
+    const src = resolveUnder(media.fileDir, String(name))
+    if (src && fs.existsSync(src)) kb.addFromFile(src)
     return kb.list()
   })
-  ipcMain.handle('pet:kb:del', (_e, name: string) => {
+  guardedHandle(ipcMain, 'pet:kb:del', (_e, name: string) => {
     kb.remove(String(name))
     return kb.list()
   })
 
   let lastImagePath = ''
-  ipcMain.on('pet:file:drop', (_e, src: string) => {
+  guardedOn(ipcMain, 'pet:file:drop', (_e, src: string) => {
     try {
       if (!src || !fs.existsSync(src)) return
       const base = path.basename(src)
-      const stored = `${Date.now()}-${base}`
+      // 修复：落盘名统一走 safeFileName + 严格路径校验（原实现直接拼 basename）
+      const stored = media.storeFile(src)
+      if (!stored) return
       if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(base)) lastImagePath = src
-      fs.copyFileSync(src, path.join(media.fileDir, stored))
       media.addFile(stored, src)
       broadcastMedia()
       say('（把东西收进抽屉）放好了，要用的时候跟我说~ (￣▽￣)', 5000)
@@ -2288,7 +2496,7 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.on('pet:event:resolve', (_e, id: string) => {
+  guardedOn(ipcMain, 'pet:event:resolve', (_e, id: string) => {
     if (activeEvent?.id === String(id)) {
       activeEvent = null
       store.applyChatEffect({ mood: 3 })
@@ -2297,22 +2505,22 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.on('pet:bark', (_e, kind: string) => {
+  guardedOn(ipcMain, 'pet:bark', (_e, kind: string) => {
     if (kind === 'click') {
       const b = pickClickBark(barkState, Date.now())
       say(barkText(b.id, b.text, currentFlavor()), 4200)
     }
   })
 
-  ipcMain.on('pet:menu:show', () => showMenu())
-  ipcMain.on('pet:menu:toggle', () => toggleMenu())
-  ipcMain.on('pet:chat:expand', (_e, open: boolean) => {
+  guardedOn(ipcMain, 'pet:menu:show', () => showMenu())
+  guardedOn(ipcMain, 'pet:menu:toggle', () => toggleMenu())
+  guardedOn(ipcMain, 'pet:chat:expand', (_e, open: boolean) => {
     chatExpanded = Boolean(open)
     positionChatBar()
   })
   let lastPanelLabel = '面板'
 
-  ipcMain.on('pet:panel:title', (e, label: string) => {
+  guardedOn(ipcMain, 'pet:panel:title', (e, label: string) => {
     const w = BrowserWindow.fromWebContents(e.sender)
     if (!w) return
     const name = store.snapshot().name || profileId
@@ -2320,13 +2528,13 @@ function registerIpc(): void {
     if (w === panelWindow) lastPanelLabel = String(label)
   })
 
-  ipcMain.on('pet:storage:open', () => createStorageWindow())
-  ipcMain.on('pet:music:open', () => createMusicWindow())
-  ipcMain.on('pet:lyric:open', () => createLyricWindow())
-  ipcMain.on('pet:lyric:close', () => {
+  guardedOn(ipcMain, 'pet:storage:open', () => createStorageWindow())
+  guardedOn(ipcMain, 'pet:music:open', () => createMusicWindow())
+  guardedOn(ipcMain, 'pet:lyric:open', () => createLyricWindow())
+  guardedOn(ipcMain, 'pet:lyric:close', () => {
     lyricWindow?.close()
   })
-  ipcMain.handle('pet:music:choose', async () => {
+  guardedHandle(ipcMain, 'pet:music:choose', async () => {
     const res = await dialog.showOpenDialog({
       title: '选择本地音乐文件夹',
       properties: ['openDirectory']
@@ -2347,8 +2555,8 @@ function registerIpc(): void {
     }
     return data
   })
-  ipcMain.handle('pet:music:list', () => scanMusic())
-  ipcMain.handle('pet:music:base', () => (musicServerPort ? 'http://127.0.0.1:' + musicServerPort + '/' : ''))
+  guardedHandle(ipcMain, 'pet:music:list', () => scanMusic())
+  guardedHandle(ipcMain, 'pet:music:base', () => (musicServerPort ? 'http://127.0.0.1:' + musicServerPort + '/' : ''))
   const playlistPath = () => path.join(HOME, 'data', 'music-playlist.json')
   const readPlaylist = (): Array<{ name: string; file: string }> => {
     try {
@@ -2360,19 +2568,19 @@ function registerIpc(): void {
       return []
     }
   }
-  ipcMain.handle('pet:music:playlist', () => readPlaylist())
-  ipcMain.handle('pet:music:playlist:add', (_e, track: { name: string; file: string }) => {
+  guardedHandle(ipcMain, 'pet:music:playlist', () => readPlaylist())
+  guardedHandle(ipcMain, 'pet:music:playlist:add', (_e, track: { name: string; file: string }) => {
     const list = readPlaylist()
     if (!list.some((t) => t.file === track.file)) list.push({ name: track.name, file: track.file })
     fs.writeFileSync(playlistPath(), JSON.stringify(list, null, 2), 'utf8')
     return list
   })
-  ipcMain.handle('pet:music:playlist:remove', (_e, file: string) => {
+  guardedHandle(ipcMain, 'pet:music:playlist:remove', (_e, file: string) => {
     const list = readPlaylist().filter((t) => t.file !== String(file))
     fs.writeFileSync(playlistPath(), JSON.stringify(list, null, 2), 'utf8')
     return list
   })
-  ipcMain.handle('pet:music:lyric', (_e, file: string) => {
+  guardedHandle(ipcMain, 'pet:music:lyric', (_e, file: string) => {
     try {
       const dir = readMusicDir()
       if (!dir) return ''
@@ -2385,29 +2593,29 @@ function registerIpc(): void {
       return ''
     }
   })
-  ipcMain.on('pet:music:now', (_e, payload: unknown) => {
+  guardedOn(ipcMain, 'pet:music:now', (_e, payload: unknown) => {
     for (const w of BrowserWindow.getAllWindows()) {
       if (!w.isDestroyed()) w.webContents.send('pet:music:now', payload)
     }
   })
-  ipcMain.on('pet:detail:open', () => createDetailWindow())
-  ipcMain.on('pet:menu:hide', () => hideMenu())
-  ipcMain.on('pet:menu:select', (_e, tab: string) => {
+  guardedOn(ipcMain, 'pet:detail:open', () => createDetailWindow())
+  guardedOn(ipcMain, 'pet:menu:hide', () => hideMenu())
+  guardedOn(ipcMain, 'pet:menu:select', (_e, tab: string) => {
     hideMenu()
     createPanel(String(tab))
   })
 
-  ipcMain.on('pet:panel:open', (_e, tab?: string, arg?: string) => createPanel(tab || undefined, arg || undefined))
-  ipcMain.on('pet:panel:close', () => {
+  guardedOn(ipcMain, 'pet:panel:open', (_e, tab?: string, arg?: string) => createPanel(tab || undefined, arg || undefined))
+  guardedOn(ipcMain, 'pet:panel:close', () => {
     panelWindow?.close()
   })
 
-  ipcMain.on('pet:quit', () => {
+  guardedOn(ipcMain, 'pet:quit', () => {
     quitting = true
     app.quit()
   })
 
-  ipcMain.on('pet:log', (_e, msg: string) => {
+  guardedOn(ipcMain, 'pet:log', (_e, msg: string) => {
     console.log('[renderer]', msg)
   })
 }

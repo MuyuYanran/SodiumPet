@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { FileMeta, PhotoMeta } from '../shared/media'
+import { canDeleteUnder, resolveUnder, safeFileName, writeFileAtomic } from './pathGuard'
 
 /** 图库与文件袋：图片按 pet://photos/<file> 提供 */
 export class MediaStore {
@@ -36,8 +37,8 @@ export class MediaStore {
 
   private save(): void {
     try {
-      fs.writeFileSync(this.photoMetaFile, JSON.stringify(this.photos, null, 2), 'utf8')
-      fs.writeFileSync(this.fileMetaFile, JSON.stringify(this.files, null, 2), 'utf8')
+      writeFileAtomic(this.photoMetaFile, JSON.stringify(this.photos, null, 2))
+      writeFileAtomic(this.fileMetaFile, JSON.stringify(this.files, null, 2))
     } catch (err) {
       console.error('[media] 保存失败', err)
     }
@@ -67,7 +68,13 @@ export class MediaStore {
   removePhoto(id: string): void {
     const p = this.photos.find((x) => x.id === id)
     if (!p) return
-    fs.rmSync(path.join(this.photoDir, p.file), { force: true })
+    // 修复：file 来自可被篡改的 photos.json，必须校验真实位置
+    const target = resolveUnder(this.photoDir, p.file)
+    if (target && canDeleteUnder(this.photoDir, target)) {
+      fs.rmSync(target, { force: true })
+    } else {
+      console.warn('[media] 拒绝删除越界路径', p.file)
+    }
     this.photos = this.photos.filter((x) => x.id !== id)
     this.save()
   }
@@ -79,9 +86,32 @@ export class MediaStore {
     return meta
   }
 
+  /** 修复：原实现直接拼接 name 后 rmSync，可删除任意文件 */
   removeFile(name: string): void {
-    fs.rmSync(path.join(this.fileDir, name), { force: true })
+    const target = resolveUnder(this.fileDir, name)
+    if (!target || !canDeleteUnder(this.fileDir, target)) {
+      console.warn('[media] 拒绝删除越界路径', name)
+      this.files = this.files.filter((x) => x.name !== name)
+      this.save()
+      return
+    }
+    fs.rmSync(target, { force: true })
     this.files = this.files.filter((x) => x.name !== name)
     this.save()
+  }
+
+  /** 安全落盘一个外部文件到 files 目录，返回存储名 */
+  storeFile(srcPath: string): string | null {
+    try {
+      const base = safeFileName(path.basename(srcPath))
+      const stored = `${Date.now()}-${base}`
+      const dest = resolveUnder(this.fileDir, stored)
+      if (!dest) return null
+      fs.copyFileSync(srcPath, dest)
+      return stored
+    } catch (err) {
+      console.error('[media] 收纳失败', err)
+      return null
+    }
   }
 }
