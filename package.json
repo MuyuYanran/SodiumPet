@@ -11,6 +11,8 @@
     "start": "electron .",
     "dev": "node scripts/dev.mjs",
     "test:path": "node test/path-guard.test.mjs",
+    "test:ipc": "node test/ipc-guard.test.mjs",
+    "test": "npm run build:main && npm run test:path && npm run test:ipc",
     "pack": "electron-builder --win dir --x64 && node scripts/set-exe-meta.mjs",
     "dist:win": "npm run pack && node scripts/make-zip.mjs",
     "dist:linux": "electron-builder --linux AppImage deb --x64",
