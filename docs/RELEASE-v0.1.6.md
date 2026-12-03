@@ -29,6 +29,8 @@
 - Linux / macOS：见 Release 里的 AppImage / deb / dmg
 
 > 请解压到普通用户目录（桌面 / D 盘），不要放在受管或沙箱目录。
+>
+> Windows 版本的代码签名由 [SignPath Foundation](https://signpath.org) 免费提供。
 
 ## 已知问题
 

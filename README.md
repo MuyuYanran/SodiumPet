@@ -125,6 +125,8 @@ assets/stickers 表情包（可用于底栏图标/应用图标）
 
 ## 代码签名（SignPath 开源计划）
 
+Windows 版本的代码签名由 [SignPath Foundation](https://signpath.org) 免费提供（开源项目计划）。
+
 本项目使用 [SignPath.io](https://signpath.io) 的开源免费签名服务，配置在 `.github/workflows/sign-windows.yml`。
 
 **一次性配置**
