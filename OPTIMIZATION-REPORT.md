@@ -1,13 +1,17 @@
 # SodiumPet 工程化重构与优化报告
 
-> 上游：https://github.com/Tian-XiaRi/SodiumPet （commit `3ce2651`，v0.1.7）
+> 上游：https://github.com/Tian-XiaRi/SodiumPet （commit `bb17596`，v0.1.8）
 > 本工程：`D:\_paths\Workspace\Projects\SodiumPet\sodiumpet-portable`
 > 完成时间：2026-12-03
 >
-> 注：本 PR 期间上游发布了 v0.1.6 / v0.1.7，其 `de99240 按外部复核修复分发问题`
+> 注：本 PR 期间上游连续发布 v0.1.6 / v0.1.7 / v0.1.8。其中 `de99240 按外部复核修复分发问题`
 > 已自行修复了若干部署问题（zip UTF-8 文件名、数据目录优先级、第二实例提示、
 > logs 目录、safeStorage 加密 API Key）。本分支已 merge 至 v0.1.7，
 > 以上游实现为基准，只保留不重叠的增量。
+>
+> 另一处印证：上游 `bb17596 perf(v0.1.8): app.asar 134.9MB→8.15MB` 独立采用了
+> 「前端库移到 devDependencies」这一相同结论。本 PR 在此基础上补齐了
+> `!**/node_modules/**` 排除规则，把 asar 进一步压到 1.45 MB。
 
 ---
 
