@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { canDeleteUnder, resolveUnder, safeFileName } from './pathGuard'
 
 /** 本地知识库：data/knowledge 下的 .md/.txt，聊天时按关键词检索注入 */
 export class KnowledgeBase {
@@ -30,13 +31,25 @@ export class KnowledgeBase {
   }
 
   addFromFile(src: string): void {
-    const name = path.basename(src)
-    fs.copyFileSync(src, path.join(this.dir, name))
+    // 修复：basename 后仍要清洗 Windows 非法字符与保留名
+    const name = safeFileName(path.basename(src), 'note.md')
+    try {
+      fs.copyFileSync(src, path.join(this.dir, name))
+    } catch (err) {
+      console.error('[kb] 导入失败', err)
+      return
+    }
     this.reload()
   }
 
+  /** 修复：原实现直接拼接 name 后 rmSync，可删除任意文件 */
   remove(name: string): void {
-    fs.rmSync(path.join(this.dir, name), { force: true })
+    const target = resolveUnder(this.dir, name)
+    if (!target || !canDeleteUnder(this.dir, target)) {
+      console.warn('[kb] 拒绝删除越界路径', name)
+      return
+    }
+    fs.rmSync(target, { force: true })
     this.reload()
   }
 

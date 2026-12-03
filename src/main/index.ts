@@ -37,6 +37,7 @@ import { DESIGN_H, DESIGN_W, type PetConfig } from '../shared/petState'
 import { pickBark, pickClickBark, type BarkState } from '../shared/barks'
 import { ChatService } from './llm'
 import { chatEffect, suggestions } from '../shared/dialogue'
+import { resolveUnder } from './pathGuard'
 
 // ---------------------------------------------------------------- 数据目录
 // 优先级（都能写才用，逐级回退）：
@@ -365,6 +366,36 @@ function isInside(root: string, target: string): boolean {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
 }
 
+/**
+ * pet:// 各宿主允许的扩展名白名单。
+ *
+ * 背景：CSP 的 script-src 必须包含 pet:（Live2D 核心库以 <script> 方式从
+ * pet://lib/ 加载，去掉会导致模型完全不加载），因此无法在 CSP 层禁止脚本。
+ * 改为在协议层按「宿主 + 扩展名」限制，使 skins / photos / data 这些
+ * 用户可写目录无法提供 .html / .js / .mjs 等可执行内容。
+ */
+const HOST_EXT_ALLOW: Record<string, string[]> = {
+  // 皮肤：模型本体、贴图、配置
+  skins: ['.json', '.png', '.jpg', '.jpeg', '.webp', '.moc3', '.wav', '.mp3', '.ogg'],
+  // 内置贴纸：只读，仅图片
+  stickers: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'],
+  // 用户图库：仅图片
+  photos: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'],
+  // 应用数据：图标等图片 + 配置 + 文本
+  data: ['.json', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.txt', '.md', '.css'],
+  // Live2D 运行时核心库（打包资源，非用户可写）
+  lib: ['.js', '.mjs', '.wasm', '.json']
+}
+
+function isAllowedForHost(host: string, abs: string): boolean {
+  const allow = HOST_EXT_ALLOW[host]
+  if (!allow) return true
+  const ext = path.extname(abs).toLowerCase()
+  // 无扩展名文件一律拒绝（避免绕过白名单）
+  if (!ext) return false
+  return allow.includes(ext)
+}
+
 function registerProtocol(): void {
   protocol.handle('pet', async (request) => {
     try {
@@ -401,6 +432,11 @@ function registerProtocol(): void {
         return new Response('not found', { status: 404 })
       }
       if (!isInside(root, abs)) return new Response('forbidden', { status: 403 })
+
+      // 皮肤/图库/贴纸等目录允许用户自行放入文件，
+      // 若直接把 .html/.js 交给渲染进程，会被当作可执行脚本加载。
+      // 此处按宿主类型做扩展名白名单。
+      if (!isAllowedForHost(url.host, abs)) return new Response('forbidden', { status: 403 })
 
       // 音频需要 Range 支持，才能拖动进度条 / 正常播放
       if (url.host === 'music' && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
@@ -2261,8 +2297,9 @@ function registerIpc(): void {
   })
   ipcMain.handle('pet:files:list', () => media.files)
   ipcMain.handle('pet:files:open', (_e, name: string) => {
-    const target = path.join(media.fileDir, String(name))
-    if (target.startsWith(media.fileDir)) void shell.openPath(target)
+    // 修复：原 startsWith 前缀比较可被 "…\files-evil\x" 绕过，改用严格包含校验
+    const target = resolveUnder(media.fileDir, String(name))
+    if (target && fs.existsSync(target)) void shell.openPath(target)
   })
   ipcMain.handle('pet:files:del', (_e, name: string) => {
     media.removeFile(String(name))
@@ -2544,8 +2581,9 @@ function registerIpc(): void {
 
   ipcMain.handle('pet:kb:list', () => kb.list())
   ipcMain.handle('pet:kb:add', (_e, name: string) => {
-    const src = path.join(media.fileDir, String(name))
-    if (src.startsWith(media.fileDir) && fs.existsSync(src)) kb.addFromFile(src)
+    // 修复：同 files:open，前缀比较可被同级同前缀目录绕过
+    const src = resolveUnder(media.fileDir, String(name))
+    if (src && fs.existsSync(src)) kb.addFromFile(src)
     return kb.list()
   })
   ipcMain.handle('pet:kb:del', (_e, name: string) => {
@@ -2558,9 +2596,10 @@ function registerIpc(): void {
     try {
       if (!src || !fs.existsSync(src)) return
       const base = path.basename(src)
-      const stored = `${Date.now()}-${base}`
+      // 修复：落盘名统一走 safeFileName + 严格路径校验（原实现直接拼 basename）
+      const stored = media.storeFile(src)
+      if (!stored) return
       if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(base)) lastImagePath = src
-      fs.copyFileSync(src, path.join(media.fileDir, stored))
       media.addFile(stored, src)
       broadcastMedia()
       say('（把东西收进抽屉）放好了，要用的时候跟我说~ (￣▽￣)', 5000)
