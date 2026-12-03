@@ -4,6 +4,7 @@ import { DESIGN_H, DESIGN_W, DEFAULT_CONFIG, moodOf, type PetConfig } from '../.
 import { createAvatar } from './pet/createAvatar'
 import type { AvatarAdapter } from './pet/types'
 import { api } from './api'
+import { Icon } from './ui/Icon'
 import './toast.css'
 
 const TAP_SLOP = 4
@@ -15,7 +16,7 @@ export default function App(): React.ReactElement {
   const [hint, setHint] = useState(true)
   const [cfg, setCfg] = useState<PetConfig>(DEFAULT_CONFIG)
   const [toast, setToast] = useState('')
-  const [eventInfo, setEventInfo] = useState<{ id: string; type: string; until: number } | null>(null)
+  const [eventInfo, setEventInfo] = useState<{ id: string; type: string; until: number; label?: string; icon?: string } | null>(null)
   const [eventNow, setEventNow] = useState(Date.now())
   const cfgRef = useRef<PetConfig>(DEFAULT_CONFIG)
   const loadedSkinRef = useRef('')
@@ -35,8 +36,17 @@ export default function App(): React.ReactElement {
         setCfg(latest)
         const skinId = latest.currentSkin || 'xiaona'
         const baseUrl = `pet://skins/${skinId}/`
-        const res = await fetch(`${baseUrl}skin.json`)
-        if (!res.ok) throw new Error(`读取皮肤清单失败：HTTP ${res.status}`)
+        let res = await fetch(`${baseUrl}skin.json`)
+        if (!res.ok) {
+          // 皮肤文件缺失/被杀软吞了：先让主进程自愈一次再重试
+          const fix = await a?.repairSkins?.()
+          if (fix) res = await fetch(`${baseUrl}skin.json`)
+          if (!res.ok) {
+            throw new Error(
+              `皮肤文件不完整（HTTP ${res.status}）。已尝试自动修复，请检查杀毒软件是否隔离了 skins 目录，或重新解压安装包。`
+            )
+          }
+        }
         const skin = (await res.json()) as SkinManifest
 
         const adapter = await createAvatar({ skin, baseUrl })
@@ -215,6 +225,8 @@ export default function App(): React.ReactElement {
       }}
       onContextMenu={(e) => {
         e.preventDefault()
+        // 鼠标穿透时不该有任何交互
+        if (cfg.clickThrough) return
         api()?.toggleMenu()
       }}
       style={{ width: '100%', height: '100%', overflow: 'hidden', position: 'relative' }}
@@ -229,9 +241,12 @@ export default function App(): React.ReactElement {
       {toast && <div className="pet-toast">{toast}</div>}
       {eventInfo && (
         <div className="water-event">
-          <div className="water-droplet">💧</div>
+          <div className="water-droplet">
+            {eventInfo.icon ? <Icon value={eventInfo.icon} /> : eventInfo.type === 'custom' ? '❗' : '💧'}
+          </div>
           <div className="water-text">
-            快擦干！{Math.max(0, Math.ceil((eventInfo.until - eventNow) / 1000))}s
+            {eventInfo.label ? eventInfo.label + ' ' : '快擦干！'}
+            {Math.max(0, Math.ceil((eventInfo.until - eventNow) / 1000))}s
           </div>
         </div>
       )}

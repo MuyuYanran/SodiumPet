@@ -526,3 +526,65 @@ body,
 [data-theme='day'] .ped-picker-title {
   color: #33415a;
 }
+
+/* 自定义突发事件卡片 */
+.ev-card {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.ev-card .field {
+  margin-bottom: 6px;
+}
+.ev-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ev-effects .ev-num {
+  width: 74px;
+  margin-right: 6px;
+}
+
+/* 突发事件图标选择 */
+.ev-icon-row { align-items: center; }
+.ev-icon-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-right: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-size: 20px;
+  overflow: hidden;
+}
+.ev-icon-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ev-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(15, 1fr);
+  gap: 4px;
+  margin: 4px 0 8px;
+}
+.ev-emoji {
+  padding: 0;
+  height: 26px;
+  font-size: 16px;
+  line-height: 26px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.ev-emoji:hover { background: rgba(255, 255, 255, 0.08); }
+.ev-emoji.on { border-color: var(--accent); background: rgba(255, 213, 74, 0.12); }

@@ -23,6 +23,9 @@ export interface PetBridge {
   openStorage: () => void
   dataInfo: () => Promise<{ home: string; portable: boolean }>
   getHotkey: () => Promise<string>
+  repairSkins: () => Promise<{ ok: boolean; repaired: string[]; missing: string[]; error?: string }>
+  chooseDataDir: () => Promise<{ ok: boolean; target?: string; error?: string; canceled?: boolean; skipped?: string[] }>
+  relaunchApp: () => void
   openDataDir: () => void
   openDetail: () => void
   setChatExpanded: (open: boolean) => void
@@ -91,7 +94,7 @@ export interface PetBridge {
   onBubbleChunk: (cb: (text: string) => void) => () => void
   onBubbleStreamEnd: (cb: (d: { duration: number }) => void) => () => void
   onToast: (cb: (text: string) => void) => () => void
-  onEvent: (cb: (e: { id: string; type: string; until: number } | null) => void) => () => void
+  onEvent: (cb: (e: { id: string; type: string; until: number; label?: string; icon?: string } | null) => void) => () => void
   onMotion: (cb: (name: string) => void) => () => void
   eventResolve: (id: string) => void
   getPhotos: () => Promise<PhotoMeta[]>
@@ -141,6 +144,9 @@ contextBridge.exposeInMainWorld('pet', {
   openStorage: () => ipcRenderer.send('pet:storage:open'),
   dataInfo: () => ipcRenderer.invoke('pet:data:info'),
   getHotkey: () => ipcRenderer.invoke('pet:hotkey:get'),
+  repairSkins: () => ipcRenderer.invoke('pet:skins:repair'),
+  chooseDataDir: () => ipcRenderer.invoke('pet:data:choose'),
+  relaunchApp: () => ipcRenderer.send('pet:app:relaunch'),
   openDataDir: () => ipcRenderer.send('pet:data:open'),
   openDetail: () => ipcRenderer.send('pet:detail:open'),
   setChatExpanded: (open: boolean) => ipcRenderer.send('pet:chat:expand', open),
@@ -221,8 +227,8 @@ contextBridge.exposeInMainWorld('pet', {
   hideMenu: () => ipcRenderer.send('pet:menu:hide'),
   selectMenu: (tab: string) => ipcRenderer.send('pet:menu:select', tab),
   getBubble: () => ipcRenderer.invoke('pet:bubble:current'),
-  onEvent: (cb: (e: { id: string; type: string; until: number } | null) => void) => {
-    const l = (_ev: unknown, e: { id: string; type: string; until: number } | null): void => cb(e)
+  onEvent: (cb: (e: { id: string; type: string; until: number; label?: string; icon?: string } | null) => void) => {
+    const l = (_ev: unknown, e: { id: string; type: string; until: number; label?: string; icon?: string } | null): void => cb(e)
     ipcRenderer.on('pet:event', l)
     return () => ipcRenderer.removeListener('pet:event', l)
   },

@@ -119,7 +119,13 @@ export default function Menu(): React.ReactElement {
   }
 
   return (
-    <div className="menu-root">
+    <div
+      className="menu-root"
+      onContextMenu={(e) => {
+        e.preventDefault()
+        api()?.toggleMenu()
+      }}
+    >
       {cat && (
         <div className="submenu" style={{ left: subLeft }}>
           {submenus[cat].map((item) => (

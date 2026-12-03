@@ -21,7 +21,13 @@ import { rollAccident } from '../shared/accidents'
 import { ITEMS, itemById, levelOf } from '../shared/petState'
 import { barkText } from '../shared/barks'
 import { findPreset } from '../shared/dialogue'
-import { applyCatalog, snapshotCatalog } from '../shared/catalog'
+import {
+  applyCatalog,
+  snapshotCatalog,
+  getCustomEvents,
+  type CustomEventDef,
+  type EffectDelta
+} from '../shared/catalog'
 import { mergeCatalog, type ModFile } from '../shared/mod'
 import { elementOf } from '../shared/elements'
 import { desktopCapturer } from 'electron'
@@ -56,6 +62,73 @@ function hasExistingSave(dir: string): boolean {
   }
 }
 
+/** 用户在设置里选过的数据目录（标记文件放在 exe 旁边） */
+function readDataDirMarker(): string {
+  try {
+    const marker = path.join(path.dirname(app.getPath('exe')), 'datadir.txt')
+    if (!fs.existsSync(marker)) return ''
+    const picked = fs.readFileSync(marker, 'utf8').trim()
+    return picked && path.isAbsolute(picked) ? picked : ''
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 逐项复制目录。
+ * 不用 fs.cpSync：Windows 上 data/ 里有 Chromium 的 lockfile / Singleton 锁，
+ * 还有可能被别的进程占用，cpSync 遇到一个就整体抛 EACCES（用户看到的就是这个）。
+ * 这里遇到锁文件/符号链接/占用文件就跳过并记录，其余照常复制。
+ */
+function copyDataDir(src: string, dst: string, skipped: string[], prefix = ''): boolean {
+  try {
+    fs.mkdirSync(dst, { recursive: true })
+    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+      if (/^(lockfile|Singleton|.probe)/i.test(entry.name)) continue
+      const s = path.join(src, entry.name)
+      const d = path.join(dst, entry.name)
+      const label = prefix ? prefix + '/' + entry.name : entry.name
+      try {
+        const st = fs.lstatSync(s)
+        if (st.isSymbolicLink()) {
+          skipped.push(label + '（符号链接）')
+          continue
+        }
+        if (st.isDirectory()) copyDataDir(s, d, skipped, label)
+        else fs.copyFileSync(s, d)
+      } catch (err) {
+        console.warn('[copy] 跳过', s, err)
+        skipped.push(label)
+      }
+    }
+    return true
+  } catch (err) {
+    console.warn('[copy] 目录创建失败', dst, err)
+    skipped.push(prefix || dst)
+    return false
+  }
+}
+
+/** 把旧目录的 data / skins 复制到新目录（只复制，不删旧的） */
+function migrateInto(target: string, source: string): boolean {
+  const skipped: string[] = []
+  try {
+    copyDataDir(path.join(source, 'data'), path.join(target, 'data'), skipped)
+    const skins = path.join(source, 'skins')
+    if (fs.existsSync(skins)) copyDataDir(skins, path.join(target, 'skins'), skipped)
+    fs.writeFileSync(
+      path.join(target, 'data', '.migrated-from.txt'),
+      `从 ${source} 迁移于 ${new Date().toISOString()}`,
+      'utf8'
+    )
+    console.log('[pet] 已把旧数据从', source, '复制到', target, skipped.length ? `（跳过 ${skipped.length} 项）` : '')
+    return true
+  } catch (err) {
+    console.warn('[pet] 旧数据迁移失败：', err)
+    return false
+  }
+}
+
 function isWritableDir(dir: string): boolean {
   try {
     fs.mkdirSync(path.join(dir, 'data'), { recursive: true })
@@ -74,33 +147,44 @@ function resolveHome(): string {
   const appDataDir = path.join(app.getPath('appData'), 'SodiumPet')
   const devDir = path.join(app.getAppPath(), '.devdata')
 
-  // 便携模式标记：与 exe 同级的 portable.txt
+  // 老版本用过的目录（有存档才算）。
+  // 历史版本曾在 <盘>:\SodiumPet 落过数据，这里枚举所有存在的候选，
+  // 而不是只认某一个硬编码盘符。
+  const legacyRoots: string[] = []
+  if (isWin) {
+    for (const letter of 'DEFGHIJKLMNOPQRSTUVWXYZ') {
+      const d = `${letter}:\\SodiumPet`
+      if (fs.existsSync(d)) legacyRoots.push(d)
+    }
+  }
+  const legacySaves = [...legacyRoots, appDataDir].filter(hasExistingSave)
+  const marker = readDataDirMarker()
+
+  // 便携模式标记：与 exe 同级的 portable.txt。
+  // 与 datadir.txt 的区别：datadir.txt 记录「用户选定的目录」，
+  // portable.txt 只表达「数据就放在 exe 旁边」，用于 U 盘/绿色分发。
   const portableMark = exeDir ? path.join(exeDir, 'portable.txt') : ''
   const forcePortable = !!portableMark && fs.existsSync(portableMark)
 
-  const candidates: string[] = []
-  const push = (d?: string | null): void => {
-    if (d && !candidates.includes(d)) candidates.push(d)
-  }
-
-  push(process.env.SODIUM_PET_HOME)
+  const candidates: string[] = [process.env.SODIUM_PET_HOME as string, marker]
+  if (!app.isPackaged) candidates.push(devDir)
 
   if (forcePortable && exeDir) {
-    // 便携标记优先，且只认 exe 同目录
-    push(exeDir)
-  } else {
-    // 绿色版优先：打包后装在哪写在哪
-    if (app.isPackaged && exeDir) push(exeDir)
-    // 开发环境：源码目录下的 .devdata，避免污染真实用户数据
-    if (!app.isPackaged) push(devDir)
-    // 老用户：原目录已有存档则继续用（仅在 exe 同目录不可写时生效）
-    if (hasExistingSave(appDataDir)) push(appDataDir)
+    // 便携标记优先级仅低于显式指定的目录，且只认 exe 同目录
+    candidates.push(exeDir)
+  } else if (isWin && app.isPackaged) {
+    // 绿色版：exe 同目录优先。
+    // 但如果 exe 目录是新的、旧目录里有存档，先把旧数据复制过来（保留旧目录），
+    // 复制失败才回退去用旧目录，避免“升级丢档”。
+    if (!hasExistingSave(exeDir) && legacySaves.length > 0) {
+      if (!migrateInto(exeDir, legacySaves[0])) candidates.push(...legacySaves)
+    }
+    candidates.push(exeDir)
   }
 
-  push(appDataDir)
-  push(devDir)
+  candidates.push(...legacySaves, appDataDir, path.join(app.getAppPath(), '.devdata'))
 
-  for (const dir of candidates) {
+  for (const dir of candidates.filter(Boolean)) {
     if (isWritableDir(dir)) return dir
   }
   return app.getPath('userData')
@@ -111,6 +195,7 @@ try {
   app.setPath('userData', path.join(HOME, 'data'))
   app.setPath('sessionData', path.join(HOME, 'cache'))
   app.setPath('logs', path.join(HOME, 'logs'))
+  fs.mkdirSync(path.join(HOME, 'logs'), { recursive: true })
 } catch {
   // 极端情况下继续用默认路径
 }
@@ -294,13 +379,68 @@ function bundledSkins(): string {
   return bundledDir('skins')
 }
 
+/** 一个皮肤是否完整：skin.json + Live2D 三件套（或 sprite/static 的入口文件）都在 */
+function skinLooksComplete(dir: string): boolean {
+  try {
+    const manifestPath = path.join(dir, 'skin.json')
+    if (!fs.existsSync(manifestPath)) return false
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+      avatar?: { type?: string; entry?: string }
+      states?: Record<string, { image?: string }>
+    }
+    const entry = manifest.avatar?.entry
+    if (entry && !fs.existsSync(path.join(dir, entry))) return false
+    if (manifest.avatar?.type === 'live2d') {
+      const moc = path.join(dir, 'model.moc3')
+      if (fs.existsSync(moc) === false && !fs.readdirSync(dir).some((f) => f.endsWith('.moc3'))) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 皮肤目录自愈：不再「目录存在就跳过」。
+ * 逐个内置皮肤检查，缺文件就从安装包补；安装包本身缺失时给出明确错误。
+ */
+function ensureSkins(force = false): { ok: boolean; repaired: string[]; missing: string[]; error?: string } {
+  const src = bundledSkins()
+  const dst = userSkins()
+  const repaired: string[] = []
+  const missing: string[] = []
+
+  if (!fs.existsSync(src)) {
+    console.error('[skins] 安装包缺少皮肤目录:', src)
+    return { ok: false, repaired, missing, error: `安装包缺少皮肤目录 ${src}` }
+  }
+
+  let names: string[] = []
+  try {
+    names = fs.readdirSync(src, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+  } catch (err) {
+    return { ok: false, repaired, missing, error: String(err) }
+  }
+
+  for (const name of names) {
+    const target = path.join(dst, name)
+    if (!force && skinLooksComplete(target)) continue
+    try {
+      fs.cpSync(path.join(src, name), target, { recursive: true, force: true })
+      if (skinLooksComplete(target)) repaired.push(name)
+      else missing.push(name)
+    } catch (err) {
+      console.warn('[skins] 复制失败', name, err)
+      missing.push(name)
+    }
+  }
+  if (repaired.length) console.log('[skins] 已修复/补齐:', repaired.join(', '))
+  if (missing.length) console.warn('[skins] 仍不完整:', missing.join(', '))
+  return { ok: missing.length === 0, repaired, missing }
+}
+
 function userSkins(): string {
   const dir = path.join(HOME, 'skins')
-  try {
-    if (!fs.existsSync(dir)) fs.cpSync(bundledSkins(), dir, { recursive: true })
-  } catch (err) {
-    console.warn('[skins] 播种失败，使用空目录', err)
-  }
   try {
     fs.mkdirSync(dir, { recursive: true })
   } catch {
@@ -359,6 +499,10 @@ function registerProtocol(): void {
       if (url.host === 'skins') {
         abs = path.join(userSkins(), rel)
         root = userSkins()
+        if (!fs.existsSync(abs)) {
+          // 皮肤文件缺失时先尝试自愈一次（杀软隔离 / 解压不完整都能救回来）
+          ensureSkins()
+        }
       } else if (url.host === 'lib') {
         abs = path.join(libRoot(), rel)
         root = libRoot()
@@ -431,6 +575,12 @@ function registerProtocol(): void {
         })
       }
 
+      if (!fs.existsSync(abs)) {
+        // catalog/music 这些首次启动本来就没有，不用刷日志
+        const optional = /^\/(catalog|music|photos|files|music-playlist)\.json$/.test(url.pathname)
+        if (!optional) console.warn('[pet://] 文件不存在:', url.href)
+        return new Response('not found: ' + url.pathname, { status: 404 })
+      }
       return await net.fetch(pathToFileURL(abs).toString())
     } catch (err) {
       console.error('[pet://]', err)
@@ -968,7 +1118,9 @@ function say(text: string, duration = 6500): void {
   } else {
     pendingBubble = payload
   }
+  bubbleWindow?.setAlwaysOnTop(true, 'screen-saver')
   bubbleWindow?.showInactive()
+  bubbleWindow?.moveTop()
   if (bubbleTimer) clearTimeout(bubbleTimer)
   bubbleTimer = setTimeout(() => bubbleWindow?.hide(), duration)
 }
@@ -1134,14 +1286,41 @@ function broadcastMedia(): void {
 
 let nextBarkAt = Date.now() + 25_000
 
-let activeEvent: { id: string; until: number } | null = null
+interface ActiveEvent {
+  id: string
+  until: number
+  kind: 'water' | 'custom'
+  label?: string
+  onResolve?: EffectDelta
+  onTimeout?: EffectDelta
+  resolveText?: string
+  timeoutText?: string
+}
+let activeEvent: ActiveEvent | null = null
 let nextEventAt = Date.now() + 120_000
+
+/** 把数值增量格式化成「心情 +8 · 氧化 -12」 */
+function formatEffect(e?: EffectDelta): string {
+  if (!e) return ''
+  const names: Array<[keyof EffectDelta, string]> = [
+    ['mood', '心情'],
+    ['bond', '好感度'],
+    ['electron', '电子'],
+    ['satiety', '饱食'],
+    ['oxidation', '氧化'],
+    ['paraffin', '石蜡']
+  ]
+  return names
+    .filter(([k]) => typeof e[k] === 'number' && e[k] !== 0)
+    .map(([k, label]) => `${label} ${(e[k] as number) > 0 ? '+' : ''}${e[k]}`)
+    .join(' · ')
+}
 let lastChargeBark = 0
 
 function startWaterEvent(): void {
   if (activeEvent) return
   const id = String(Date.now())
-  activeEvent = { id, until: Date.now() + 10_000 }
+  activeEvent = { id, until: Date.now() + 10_000, kind: 'water' }
   mainWindow?.webContents.send('pet:event', { id, type: 'water', until: activeEvent.until })
   mainWindow?.webContents.send('pet:motion', 'shake')
   say(
@@ -1154,10 +1333,69 @@ function startWaterEvent(): void {
     if (activeEvent?.id === id) {
       activeEvent = null
       store.applyChatEffect({ mood: -10, oxidation: 15 })
+      mainWindow?.webContents.send('pet:toast', '没来得及擦：心情 -10 · 氧化 +15')
       mainWindow?.webContents.send('pet:event', null)
       say('（低头看了看手臂）呜……还是沾到了，表面有点发灰 (´･ω･)  ', 7000)
     }
   }, 10_000)
+}
+
+/** 用户自定义突发事件：到点触发，点击 = 完成，超时按惩罚结算 */
+function fireCustomEvent(ev: CustomEventDef): void {
+  if (activeEvent) return
+  const id = 'custom-' + Date.now().toString(36)
+  const duration = Math.max(5, Math.min(600, Number(ev.durationSec) || 15))
+  activeEvent = {
+    id,
+    until: Date.now() + duration * 1000,
+    kind: 'custom',
+    label: ev.name,
+    onResolve: ev.onResolve ?? {},
+    onTimeout: ev.onTimeout ?? {},
+    resolveText: ev.resolveText,
+    timeoutText: ev.timeoutText
+  }
+  mainWindow?.webContents.send('pet:event', {
+    id,
+    type: 'custom',
+    label: ev.name,
+    icon: ev.icon,
+    until: activeEvent.until
+  })
+  say(ev.text || ('（' + ev.name + '）'), Math.min(duration * 1000, 7000))
+  setTimeout(() => {
+    if (activeEvent?.id !== id) return
+    const current = activeEvent
+    activeEvent = null
+    const eff = current.onTimeout ?? {}
+    store.applyChatEffect(eff)
+    mainWindow?.webContents.send('pet:toast', (ev.name || '事件') + ' 超时：' + (formatEffect(eff) || '没处理'))
+    mainWindow?.webContents.send('pet:event', null)
+    if (ev.timeoutText) say(ev.timeoutText, 6000)
+  }, duration * 1000)
+}
+
+function startCustomEventLoop(): void {
+  const nextAt = new Map<string, number>()
+  setInterval(() => {
+    if (!store.getConfig().eventsEnabled) return
+    const snap = store.snapshot()
+    if (snap.sleeping || snap.job) return
+    const now = Date.now()
+    for (const ev of getCustomEvents()) {
+      if (!ev || ev.enabled === false) continue
+      const everyMs = Math.max(30_000, (Number(ev.everyMin) || 30) * 60_000)
+      let at = nextAt.get(ev.id)
+      if (at === undefined) {
+        at = now + everyMs * (0.5 + Math.random())
+        nextAt.set(ev.id, at)
+        continue
+      }
+      if (now < at) continue
+      nextAt.set(ev.id, now + everyMs * (0.5 + Math.random()))
+      if (!activeEvent) fireCustomEvent(ev)
+    }
+  }, 15_000)
 }
 
 function scheduleEvents(): void {
@@ -1789,12 +2027,16 @@ function createChatBar(): void {
   })
   trustContents(chatBar.webContents)
   hardenWindow(chatBar)
-  chatBar.setAlwaysOnTop(true, 'screen-saver')
+  // 输入栏放在低一档：气泡和桌宠都是 screen-saver 层级，必须盖在输入栏上面
+  chatBar.setAlwaysOnTop(true, 'floating')
   chatBar.loadFile(path.join(__dirname, '../renderer/index.html'), {
     query: { view: 'chat' }
   })
   chatBar.once('ready-to-show', () => {
     if (menuWindow?.isVisible()) chatBar?.showInactive()
+  })
+  chatBar.on('show', () => {
+    if (bubbleWindow?.isVisible()) bubbleWindow.moveTop()
   })
   chatBar.on('blur', () => {
     setTimeout(() => {
@@ -2466,6 +2708,50 @@ function registerIpc(): void {
   }))
   guardedOn(ipcMain, 'pet:data:open', () => void shell.openPath(HOME))
   guardedHandle(ipcMain, 'pet:hotkey:get', () => petHotkey)
+  guardedHandle(ipcMain, 'pet:skins:repair', () => ensureSkins(true))
+  guardedHandle(ipcMain, 'pet:data:choose', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择数据目录（存档 / 皮肤会复制过去，旧的不会删）',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (res.canceled || !res.filePaths[0]) return { ok: false, canceled: true }
+    const target = res.filePaths[0]
+    if (path.resolve(target) === path.resolve(HOME)) return { ok: false, error: '这就是当前的数据目录' }
+    try {
+      const profiles = path.join(target, 'data', 'profiles')
+      if (fs.existsSync(profiles) && fs.readdirSync(profiles).length > 0) {
+        return { ok: false, error: '这个文件夹里已经有别的存档了，请换一个空文件夹' }
+      }
+    } catch {
+      /* 读不了就继续走写探针 */
+    }
+    try {
+      fs.mkdirSync(path.join(target, 'data'), { recursive: true })
+      const probe = path.join(target, 'data', '.probe')
+      fs.writeFileSync(probe, 'ok')
+      fs.unlinkSync(probe)
+    } catch (err) {
+      return { ok: false, error: '这个文件夹不可写：' + String(err) }
+    }
+    const skipped: string[] = []
+    try {
+      copyDataDir(path.join(HOME, 'data'), path.join(target, 'data'), skipped)
+      const skinsSrc = path.join(HOME, 'skins')
+      if (fs.existsSync(skinsSrc)) copyDataDir(skinsSrc, path.join(target, 'skins'), skipped)
+    } catch (err) {
+      return { ok: false, error: '复制数据失败：' + String(err) }
+    }
+    try {
+      fs.writeFileSync(path.join(path.dirname(app.getPath('exe')), 'datadir.txt'), target, 'utf8')
+    } catch (err) {
+      return { ok: false, error: '写入目录标记失败（安装目录不可写？）：' + String(err) }
+    }
+    return { ok: true, target, skipped }
+  })
+  guardedOn(ipcMain, 'pet:app:relaunch', () => {
+    app.relaunch()
+    app.exit(0)
+  })
 
   guardedHandle(ipcMain, 'pet:kb:list', () => kb.list())
   guardedHandle(ipcMain, 'pet:kb:add', (_e, name: string) => {
@@ -2498,10 +2784,20 @@ function registerIpc(): void {
 
   guardedOn(ipcMain, 'pet:event:resolve', (_e, id: string) => {
     if (activeEvent?.id === String(id)) {
+      const ev = activeEvent
       activeEvent = null
-      store.applyChatEffect({ mood: 3 })
-      mainWindow?.webContents.send('pet:event', null)
-      say('（拍拍胸口）呼……差一点，谢谢你~ (￣▽￣)', 5000)
+      if (ev.kind === 'custom') {
+        const eff = ev.onResolve ?? {}
+        store.applyChatEffect(eff)
+        mainWindow?.webContents.send('pet:toast', formatEffect(eff) || '处理好了')
+        mainWindow?.webContents.send('pet:event', null)
+        say(ev.resolveText || '（开心）解决啦，谢谢你~ (￣▽￣)', 5000)
+      } else {
+        store.applyChatEffect({ mood: 8, oxidation: -12 })
+        mainWindow?.webContents.send('pet:toast', '擦干啦：心情 +8 · 氧化 -12')
+        mainWindow?.webContents.send('pet:event', null)
+        say('（拍拍胸口）呼……擦干净了，谢谢你~ (￣▽￣)', 5000)
+      }
     }
   })
 
@@ -2663,12 +2959,27 @@ function stopDrag(): void {
 // ---------------------------------------------------------------- 生命周期
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
-  app.quit()
+  // 别静默退出：同目录已经开着一个了，直接告诉用户
+  app.whenReady().then(() => {
+    try {
+      dialog.showMessageBoxSync({
+        type: 'info',
+        title: '小钠已经在运行',
+        message: '已经有一个小钠在运行了（同一个数据目录）。',
+        detail: '数据目录：' + HOME + '\n\n如果你想同时跑两个不同版本，请让它们各自使用不同的数据目录。',
+        buttons: ['好']
+      })
+    } catch {
+      /* 极端情况下忽略 */
+    }
+    app.quit()
+  })
 } else {
   app.on('second-instance', () => mainWindow?.show())
 
   app.whenReady().then(() => {
     console.log('[pet] home =', HOME)
+    ensureSkins()
     registerProtocol()
     registerIpc()
     createWindow()
@@ -2686,6 +2997,7 @@ if (!gotLock) {
     scheduleBarks()
     scheduleSuggestions()
     scheduleEvents()
+    startCustomEventLoop()
     startMusicServer()
 
     // 皮肤目录扫描：手动放入的模型自动生成预设

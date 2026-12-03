@@ -9,7 +9,7 @@ export const FLAVOR_LABELS: Record<Flavor, Record<StatKey, string>> = {
     electron: '电子数',
     mood: '心情',
     oxidation: '氧化度',
-    bond: '亲和度'
+    bond: '好感度'
   },
   normal: {
     satiety: '饱食',
@@ -17,7 +17,7 @@ export const FLAVOR_LABELS: Record<Flavor, Record<StatKey, string>> = {
     electron: '精力',
     mood: '心情',
     oxidation: '清洁度',
-    bond: '好感'
+    bond: '好感度'
   }
 }
 

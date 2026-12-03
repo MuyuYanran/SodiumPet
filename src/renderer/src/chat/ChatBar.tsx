@@ -77,7 +77,13 @@ export default function ChatBar(): React.ReactElement {
   }
 
   return (
-    <div className="chat-bar">
+    <div
+      className="chat-bar"
+      onContextMenu={(e) => {
+        e.preventDefault()
+        api()?.toggleMenu()
+      }}
+    >
       <button
         className="chat-more"
         onClick={() => {

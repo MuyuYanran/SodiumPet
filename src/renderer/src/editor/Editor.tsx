@@ -21,13 +21,13 @@ import {
   PERIODIC_PRESETS,
   type PeriodicStyle
 } from '../../../shared/elements'
-import type { CatalogLevels, SavedPeriodicScheme } from '../../../shared/catalog'
+import type { CatalogLevels, CustomEventDef, EffectDelta, SavedPeriodicScheme } from '../../../shared/catalog'
 import { ELEMENT_FLAVOR } from '../../../shared/elementFlavor'
 import { Icon } from '../ui/Icon'
 import '../panel/panel.css'
 import './editor.css'
 
-type Tab = 'item' | 'job' | 'level' | 'lyric' | 'ui'
+type Tab = 'item' | 'job' | 'level' | 'lyric' | 'ui' | 'event'
 
 const EMOJI_PRESETS = [
   '🍞','🍙','🍱','🍜','🍰','🍗','🥤','🧋','☕','💧',
@@ -42,6 +42,7 @@ export default function Editor(): React.ReactElement {
   const [items, setItems] = useState<Item[]>([])
   const [jobs, setJobs] = useState<JobDef[]>([])
   const [tab, setTab] = useState<Tab>('item')
+  const [events, setEvents] = useState<CustomEventDef[]>([])
   const [query, setQuery] = useState('')
   const [selId, setSelId] = useState('')
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null)
@@ -93,6 +94,7 @@ export default function Editor(): React.ReactElement {
         ((c as { periodicSchemes?: SavedPeriodicScheme[] }).periodicSchemes ??
           []) as SavedPeriodicScheme[]
       )
+      setEvents(((c as { customEvents?: CustomEventDef[] }).customEvents ?? []) as CustomEventDef[])
     })
     void api()?.getConfig().then((c) => {
       setTheme(c.theme)
@@ -184,7 +186,8 @@ export default function Editor(): React.ReactElement {
       jobs: mergedJobs,
       levels: levelsMeta,
       periodic,
-      periodicSchemes: schemes
+      periodicSchemes: schemes,
+      customEvents: events
     })
     if (r) {
       setToast(r.message)
@@ -254,13 +257,29 @@ export default function Editor(): React.ReactElement {
 
   function saveCatalogAll(patch: Record<string, unknown> = {}): void {
     void api()
-      ?.saveCatalog({ items, jobs, levels: levelsMeta, periodic, periodicSchemes: schemes, ...patch })
+      ?.saveCatalog({ items, jobs, levels: levelsMeta, periodic, periodicSchemes: schemes, customEvents: events, ...patch })
       .then((r) => {
         if (r) {
           setToast(r.message)
           window.setTimeout(() => setToast(''), 1800)
         }
       })
+  }
+
+  function patchEvent(index: number, patch: Partial<CustomEventDef>): void {
+    setEvents((arr) => arr.map((e, i) => (i === index ? { ...e, ...patch } : e)))
+  }
+
+  function patchEffect(index: number, which: 'onResolve' | 'onTimeout', key: keyof EffectDelta, value: number): void {
+    setEvents((arr) =>
+      arr.map((e, i) => {
+        if (i !== index) return e
+        const eff: EffectDelta = { ...(e[which] ?? {}) }
+        if (!value) delete eff[key]
+        else eff[key] = value
+        return { ...e, [which]: eff }
+      })
+    )
   }
 
   /** 批量选区：把当前选中的元素统一归到某个分区 */
@@ -431,6 +450,7 @@ export default function Editor(): React.ReactElement {
           ['job', '活动'],
           ['level', '等级'],
           ['lyric', '歌词浮窗'],
+          ['event', '突发事件'],
           ['ui', '界面']
         ] as const).map(([id, label]) => (
           <button
@@ -448,7 +468,7 @@ export default function Editor(): React.ReactElement {
       </nav>
 
       <div className="editor-body">
-        <aside className="editor-list" style={tab === 'level' || tab === 'ui' || tab === 'lyric' ? { opacity: 0.35, pointerEvents: 'none' } : undefined}>
+        <aside className="editor-list" style={tab === 'level' || tab === 'ui' || tab === 'lyric' || tab === 'event' ? { opacity: 0.35, pointerEvents: 'none' } : undefined}>
           <input
             className="text-input"
             placeholder="搜索"
@@ -593,6 +613,185 @@ export default function Editor(): React.ReactElement {
               <p className="tips">底色支持 rgba（半透明）；描边是文字外的深色光晕。</p>
             </>
           )}
+          {tab === 'event' && (
+            <>
+              <h3 className="form-title">自定义突发事件</h3>
+              <p className="tips">
+                到点会冒气泡；点她一下算「处理成功」，按设定加减数值；超时没处理按「超时」结算。
+                「平均间隔」单位是分钟，实际会在 0.5～1.5 倍之间随机；「持续」是提示停留的秒数。
+                效果留空或 0 表示不变。
+              </p>
+              <button
+                className="mini"
+                onClick={() =>
+                  setEvents((arr) => [
+                    ...arr,
+                    {
+                      id: 'ev-' + Date.now().toString(36),
+                      name: '新事件',
+                      enabled: true,
+                      everyMin: 30,
+                      durationSec: 20,
+                      text: '（东张西望）好像有什么事发生了…',
+                      onResolve: { mood: 5, bond: 1 },
+                      onTimeout: { mood: -5 }
+                    }
+                  ])
+                }
+              >
+                ＋ 新增事件
+              </button>
+
+              {events.map((ev, i) => (
+                <div className="ev-card" key={ev.id}>
+                  <div className="field">
+                    <span>名称</span>
+                    <input
+                      className="text-input"
+                      value={ev.name}
+                      onChange={(e) => patchEvent(i, { name: e.target.value })}
+                    />
+                    <label className="ev-inline">
+                      <input
+                        type="checkbox"
+                        checked={ev.enabled !== false}
+                        onChange={(e) => patchEvent(i, { enabled: e.target.checked })}
+                      />
+                      启用
+                    </label>
+                  </div>
+                  <div className="field ev-icon-row">
+                    <span>图标</span>
+                    <span className="ev-icon-preview">
+                      <Icon value={ev.icon || '❗'} />
+                    </span>
+                    <button
+                      className="mini"
+                      onClick={() =>
+                        void api()
+                          ?.importIcon()
+                          .then((v) => {
+                            if (v) patchEvent(i, { icon: v })
+                          })
+                      }
+                    >
+                      导入图片
+                    </button>
+                    <button className="mini" onClick={() => patchEvent(i, { icon: '' })}>
+                      清除
+                    </button>
+                  </div>
+                  <div className="ev-emoji-grid">
+                    {EMOJI_PRESETS.map((em) => (
+                      <button
+                        key={em}
+                        className={'ev-emoji' + (ev.icon === em ? ' on' : '')}
+                        onClick={() => patchEvent(i, { icon: em })}
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="field">
+                    <span>平均间隔（分钟）</span>
+                    <input
+                      className="text-input"
+                      type="number"
+                      min={1}
+                      value={ev.everyMin}
+                      onChange={(e) => patchEvent(i, { everyMin: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="field">
+                    <span>持续（秒）</span>
+                    <input
+                      className="text-input"
+                      type="number"
+                      min={5}
+                      value={ev.durationSec}
+                      onChange={(e) => patchEvent(i, { durationSec: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="field">
+                    <span>出现时气泡</span>
+                    <input
+                      className="text-input"
+                      value={ev.text}
+                      onChange={(e) => patchEvent(i, { text: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <span>处理成功气泡</span>
+                    <input
+                      className="text-input"
+                      value={ev.resolveText ?? ''}
+                      onChange={(e) => patchEvent(i, { resolveText: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <span>超时气泡</span>
+                    <input
+                      className="text-input"
+                      value={ev.timeoutText ?? ''}
+                      onChange={(e) => patchEvent(i, { timeoutText: e.target.value })}
+                    />
+                  </div>
+                  <div className="field ev-effects">
+                    <span>成功加成</span>
+                    {(
+                      [
+                        ['mood', '心情'],
+                        ['bond', '好感度'],
+                        ['electron', '电子'],
+                        ['satiety', '饱食'],
+                        ['oxidation', '氧化']
+                      ] as const
+                    ).map(([k, label]) => (
+                      <input
+                        key={k}
+                        className="text-input ev-num"
+                        type="number"
+                        title={label}
+                        placeholder={label}
+                        value={ev.onResolve?.[k] ?? ''}
+                        onChange={(e) => patchEffect(i, 'onResolve', k, Number(e.target.value))}
+                      />
+                    ))}
+                  </div>
+                  <div className="field ev-effects">
+                    <span>超时惩罚</span>
+                    {(
+                      [
+                        ['mood', '心情'],
+                        ['bond', '好感度'],
+                        ['electron', '电子'],
+                        ['satiety', '饱食'],
+                        ['oxidation', '氧化']
+                      ] as const
+                    ).map(([k, label]) => (
+                      <input
+                        key={k}
+                        className="text-input ev-num"
+                        type="number"
+                        title={label}
+                        placeholder={label}
+                        value={ev.onTimeout?.[k] ?? ''}
+                        onChange={(e) => patchEffect(i, 'onTimeout', k, Number(e.target.value))}
+                      />
+                    ))}
+                  </div>
+                  <button className="mini" onClick={() => setEvents((arr) => arr.filter((_, j) => j !== i))}>
+                    删除这个事件
+                  </button>
+                </div>
+              ))}
+
+              <button className="mini wide" onClick={() => saveCatalogAll()}>
+                保存突发事件
+              </button>
+            </>
+          )}
+
           {tab === 'level' && (
             <>
               <div className="field">
