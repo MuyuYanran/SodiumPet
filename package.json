@@ -4,37 +4,44 @@
   "private": true,
   "description": "小钠 · 化学元素拟人 Live2D 桌宠（Windows / Linux / macOS）",
   "main": "out/main/index.js",
+  "author": "EL-Cross-Lab",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build:main": "tsc -p tsconfig.main.json",
     "build:renderer": "vite build",
     "build": "npm run build:main && npm run build:renderer",
     "start": "electron .",
     "dev": "node scripts/dev.mjs",
-    "pack": "electron-builder --win dir --x64 && node scripts/set-exe-meta.mjs",
-    "dist:win": "npm run pack && node scripts/make-zip.mjs",
-    "dist:linux": "electron-builder --linux AppImage deb --x64",
-    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64",
+    "pack:x64": "npm run build && electron-builder --win dir --x64 && node scripts/set-exe-meta.mjs",
+    "pack:ia32": "npm run build && electron-builder --win dir --ia32 && node scripts/set-exe-meta.mjs ia32",
+    "pack:both": "npm run build && electron-builder --win dir --x64 --ia32 && node scripts/set-exe-meta.mjs",
+    "dist:win": "npm run pack:both && node build/make-dist.mjs",
+    "dist:x64": "npm run pack:x64 && node build/make-dist.mjs x64",
+    "dist:ia32": "npm run pack:ia32 && node build/make-dist.mjs ia32",
+    "dist:linux": "npm run build && electron-builder --linux AppImage deb --x64",
+    "dist:mac": "npm run build && electron-builder --mac dmg zip --x64 --arm64",
+    "verify": "node build/verify-security.mjs",
     "postinstall": "node scripts/ensure-electron.mjs"
   },
-  "dependencies": {
-    "live2dcubismcore": "^1.0.2",
-    "pixi-live2d-display": "0.4.0",
-    "pixi.js": "6.5.10",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
-  },
+  "dependencies": {},
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "electron": "^45.6.0",
+    "electron": "43.8.13",
     "electron-builder": "^24.13.3",
+    "live2dcubismcore": "^1.0.2",
+    "pixi-live2d-display": "0.4.0",
+    "pixi.js": "6.5.10",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.9.0",
     "vite": "^8.4.0"
   },
-  "author": "EL-Cross-Lab",
-  "license": "MIT",
   "build": {
     "appId": "lab.elcross.sodiumpet",
     "productName": "SodiumPet",
@@ -43,13 +50,13 @@
       "output": "release",
       "buildResources": "assets"
     },
-    "electronDist": "node_modules/electron/dist",
+    "asar": true,
+    "asarUnpack": [],
     "files": [
       "out/**/*",
-      "assets/**/*",
-      "package.json"
+      "package.json",
+      "!**/node_modules/**"
     ],
-    "asar": true,
     "extraFiles": [
       {
         "from": "docs/小钠人设.md",
@@ -70,17 +77,20 @@
         "to": "stickers"
       }
     ],
+    "compression": "maximum",
     "win": {
       "target": [
         {
           "target": "zip",
           "arch": [
-            "x64"
+            "x64",
+            "ia32"
           ]
         }
       ],
       "icon": "assets/app.ico",
-      "signAndEditExecutable": false
+      "signAndEditExecutable": false,
+      "requestedExecutionLevel": "asInvoker"
     },
     "linux": {
       "target": [

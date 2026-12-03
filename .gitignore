@@ -1,4 +1,4 @@
-﻿node_modules/
+node_modules/
 out/
 release/
 .npm-cache/
@@ -13,9 +13,12 @@ data/
 docs/shot-*.png
 release/shot-*.png
 
-
 # 本地 CDP 测试产物
 .testdata*
 
 # Windows 设备名残留（某些命令会误建）
 /CON
+
+# 构建与测试的临时产物
+build/*.bak
+*.tmp
