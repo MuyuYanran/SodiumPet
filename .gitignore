@@ -19,3 +19,7 @@ release/shot-*.png
 
 # Windows 设备名残留（某些命令会误建）
 /CON
+
+# 临时打包输出
+/release-new/
+/release-*/

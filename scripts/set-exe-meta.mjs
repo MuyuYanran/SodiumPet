@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const version = pkg.version
-const exe = path.join(root, 'release', 'win-unpacked', 'SodiumPet.exe')
+const exe = path.join(root, process.env.PET_OUT_DIR || path.join('release', 'win-unpacked'), 'SodiumPet.exe')
 const ico = path.join(root, 'assets', 'app.ico')
 const rcedit = path.join(root, 'scripts', process.arch === 'ia32' ? 'rcedit-ia32.exe' : 'rcedit-x64.exe')
 

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
-const src = path.join(root, 'release', 'win-unpacked')
+const src = path.join(root, process.env.PET_OUT_DIR || path.join('release', 'win-unpacked'))
 const out = path.join(root, 'release', `SodiumPet-${pkg.version}-win64.zip`)
 const seven = path.join(root, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe')
 
