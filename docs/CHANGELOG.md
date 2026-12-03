@@ -25,6 +25,11 @@
 - `logs` 目录现在会创建；`pet://` 对 catalog/music 这类可选文件的 404 不再刷日志
 - API Key 改用系统凭据加密（Windows DPAPI / `safeStorage`）存盘，不再明文写 `llm.json`
 
+**签名（新增，未启用）**
+- 新增 `signpath/artifact-configuration.xml` 与 `.github/workflows/sign-windows.yml`：
+  走 SignPath 开源免费签名，手动触发 → 重新构建 → 签名 → 覆盖 Release 的 win64.zip
+- 需要仓库配置 secrets/variables 并在 SignPath 建好项目后才生效
+
 **文档**
 - README 增加「分发 / 部署注意」：签名、系统要求、联网与 Key、升级换盘、同机多版本
 - README 的「版本目录约定」不再写死本机 `E:\SodiumPet` 路径，改成描述性说明

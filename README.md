@@ -123,6 +123,27 @@ assets/stickers 表情包（可用于底栏图标/应用图标）
 }
 ```
 
+## 代码签名（SignPath 开源计划）
+
+本项目使用 [SignPath.io](https://signpath.io) 的开源免费签名服务，配置在 `.github/workflows/sign-windows.yml`。
+
+**一次性配置**
+
+1. 在 <https://signpath.org> 提交开源项目申请（仓库地址、License、维护者信息）；通过后会给你一个组织。
+2. 安装 [SignPath GitHub App](https://github.com/apps/signpath) 并授权本仓库。
+3. SignPath 控制台里建 Project（slug 例如 `SodiumPet`）和 Signing Policy（例如 `release-signing`；测试阶段可用 `test-signing`）。
+4. 上传 [`signpath/artifact-configuration.xml`](signpath/artifact-configuration.xml) 作为 Artifact Configuration。
+5. GitHub 仓库 Settings → Secrets and variables → Actions 里配置：
+   - Secrets：`SIGNPATH_API_TOKEN`、`SIGNPATH_ORGANIZATION_ID`
+   - Variables：`SIGNPATH_PROJECT_SLUG`、`SIGNPATH_SIGNING_POLICY_SLUG`、`SIGNPATH_ARTIFACT_CONFIGURATION_SLUG`
+6. 到 Actions → **Sign Windows build (SignPath)** → Run workflow，填要签名的 tag，勾选覆盖 Release 即可。
+
+**注意**
+
+- 没配 secrets 时这个 workflow 和普通发布流程互不影响，Release 里仍是未签名包。
+- 签名顺序必须是「打包（写图标/版本信息）→ 签名 → 打 zip」，rcedit 如果跑在签名之后会让签名失效。
+- SignPath 的 OSS 计划要求构建作业全部使用 GitHub 托管 runner，`sign-windows.yml` 已满足。
+
 ## 致谢 / 素材说明
 
 - 内置表情包与「小钠」立绘为本项目自制素材（见 `assets/`）。
