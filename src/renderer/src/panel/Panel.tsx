@@ -1394,8 +1394,13 @@ export default function Panel(): React.ReactElement {
                                 window.setTimeout(() => setToast(''), 3000)
                                 return
                               }
-                              setToast('数据已复制到新目录，正在重启…')
-                              window.setTimeout(() => api()?.relaunchApp(), 1200)
+                              const skipped = r.skipped || []
+                              setToast(
+                                skipped.length
+                                  ? `数据已复制（跳过 ${skipped.length} 项被占用的文件），正在重启…`
+                                  : '数据已复制到新目录，正在重启…'
+                              )
+                              window.setTimeout(() => api()?.relaunchApp(), 1400)
                             })
                         }}
                       >

@@ -59,19 +59,54 @@ function readDataDirMarker(): string {
   }
 }
 
+/**
+ * 逐项复制目录。
+ * 不用 fs.cpSync：Windows 上 data/ 里有 Chromium 的 lockfile / Singleton 锁，
+ * 还有可能被别的进程占用，cpSync 遇到一个就整体抛 EACCES（用户看到的就是这个）。
+ * 这里遇到锁文件/符号链接/占用文件就跳过并记录，其余照常复制。
+ */
+function copyDataDir(src: string, dst: string, skipped: string[], prefix = ''): boolean {
+  try {
+    fs.mkdirSync(dst, { recursive: true })
+    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+      if (/^(lockfile|Singleton|.probe)/i.test(entry.name)) continue
+      const s = path.join(src, entry.name)
+      const d = path.join(dst, entry.name)
+      const label = prefix ? prefix + '/' + entry.name : entry.name
+      try {
+        const st = fs.lstatSync(s)
+        if (st.isSymbolicLink()) {
+          skipped.push(label + '（符号链接）')
+          continue
+        }
+        if (st.isDirectory()) copyDataDir(s, d, skipped, label)
+        else fs.copyFileSync(s, d)
+      } catch (err) {
+        console.warn('[copy] 跳过', s, err)
+        skipped.push(label)
+      }
+    }
+    return true
+  } catch (err) {
+    console.warn('[copy] 目录创建失败', dst, err)
+    skipped.push(prefix || dst)
+    return false
+  }
+}
+
 /** 把旧目录的 data / skins 复制到新目录（只复制，不删旧的） */
 function migrateInto(target: string, source: string): boolean {
+  const skipped: string[] = []
   try {
-    fs.mkdirSync(path.join(target, 'data'), { recursive: true })
-    fs.cpSync(path.join(source, 'data'), path.join(target, 'data'), { recursive: true, force: false })
+    copyDataDir(path.join(source, 'data'), path.join(target, 'data'), skipped)
     const skins = path.join(source, 'skins')
-    if (fs.existsSync(skins)) fs.cpSync(skins, path.join(target, 'skins'), { recursive: true, force: false })
+    if (fs.existsSync(skins)) copyDataDir(skins, path.join(target, 'skins'), skipped)
     fs.writeFileSync(
       path.join(target, 'data', '.migrated-from.txt'),
       `从 ${source} 迁移于 ${new Date().toISOString()}`,
       'utf8'
     )
-    console.log('[pet] 已把旧数据从', source, '复制到', target)
+    console.log('[pet] 已把旧数据从', source, '复制到', target, skipped.length ? `（跳过 ${skipped.length} 项）` : '')
     return true
   } catch (err) {
     console.warn('[pet] 旧数据迁移失败：', err)
@@ -2389,12 +2424,11 @@ function registerIpc(): void {
     } catch (err) {
       return { ok: false, error: '这个文件夹不可写：' + String(err) }
     }
+    const skipped: string[] = []
     try {
-      fs.cpSync(path.join(HOME, 'data'), path.join(target, 'data'), { recursive: true, force: true })
+      copyDataDir(path.join(HOME, 'data'), path.join(target, 'data'), skipped)
       const skinsSrc = path.join(HOME, 'skins')
-      if (fs.existsSync(skinsSrc)) {
-        fs.cpSync(skinsSrc, path.join(target, 'skins'), { recursive: true, force: true })
-      }
+      if (fs.existsSync(skinsSrc)) copyDataDir(skinsSrc, path.join(target, 'skins'), skipped)
     } catch (err) {
       return { ok: false, error: '复制数据失败：' + String(err) }
     }
@@ -2403,7 +2437,7 @@ function registerIpc(): void {
     } catch (err) {
       return { ok: false, error: '写入目录标记失败（安装目录不可写？）：' + String(err) }
     }
-    return { ok: true, target }
+    return { ok: true, target, skipped }
   })
   ipcMain.on('pet:app:relaunch', () => {
     app.relaunch()
