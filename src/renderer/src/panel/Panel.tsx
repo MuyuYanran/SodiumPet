@@ -1338,6 +1338,24 @@ export default function Panel(): React.ReactElement {
                         </div>
                       ))}
                     </div>
+                    <button
+                      className="mini wide"
+                      onClick={() => {
+                        void api()
+                          ?.repairSkins?.()
+                          .then((r) => {
+                            if (!r) return
+                            setToast(
+                              r.ok
+                                ? `皮肤检查完成${r.repaired.length ? '，已补齐：' + r.repaired.join('、') : '，文件都齐'}`
+                                : `仍有皮肤不完整：${(r.missing || []).join('、') || r.error || '未知原因'}`
+                            )
+                            window.setTimeout(() => setToast(''), 3000)
+                          })
+                      }}
+                    >
+                      检查并修复皮肤文件
+                    </button>
                     <button className="mini wide" onClick={() => void api()?.importSkin().then(setSkins)}>
                       一键导入 Live2D 文件夹
                     </button>
@@ -1364,11 +1382,30 @@ export default function Panel(): React.ReactElement {
                       <button className="mini" onClick={() => api()?.openDataDir()}>
                         打开
                       </button>
+                      <button
+                        className="mini"
+                        onClick={() => {
+                          void api()
+                            ?.chooseDataDir?.()
+                            .then((r) => {
+                              if (!r || r.canceled) return
+                              if (!r.ok) {
+                                setToast(r.error || '切换失败')
+                                window.setTimeout(() => setToast(''), 3000)
+                                return
+                              }
+                              setToast('数据已复制到新目录，正在重启…')
+                              window.setTimeout(() => api()?.relaunchApp(), 1200)
+                            })
+                        }}
+                      >
+                        更改…
+                      </button>
                     </div>
                     <p className="tips">
-                      存档、图库、皮肤（skins）、缓存（cache）都在这个目录里。绿色版默认就放在 exe 同目录——
-                      解压到哪个盘，第一次运行就在那个盘里生成，不会跑去 C 盘。想换位置可以设环境变量
-                      SODIUM_PET_HOME。
+                      存档、图库、皮肤（skins）都在这个目录里。绿色版默认在 exe 同目录——解压到哪个盘，
+                      第一次运行就在哪个盘生成。点「更改…」可以把数据复制到你选的文件夹并自动重启；
+                      旧目录会原样保留，确认没问题后再手动删。
                     </p>
                     <div className="list">
                       {profiles.map((p) => (

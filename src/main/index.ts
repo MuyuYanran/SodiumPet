@@ -47,6 +47,18 @@ function hasExistingSave(dir: string): boolean {
   }
 }
 
+/** 用户在设置里选过的数据目录（标记文件放在 exe 旁边） */
+function readDataDirMarker(): string {
+  try {
+    const marker = path.join(path.dirname(app.getPath('exe')), 'datadir.txt')
+    if (!fs.existsSync(marker)) return ''
+    const picked = fs.readFileSync(marker, 'utf8').trim()
+    return picked && path.isAbsolute(picked) ? picked : ''
+  } catch {
+    return ''
+  }
+}
+
 function resolveHome(): string {
   const isWin = process.platform === 'win32'
   const exeDir = isWin ? path.dirname(app.getPath('exe')) : ''
@@ -55,6 +67,7 @@ function resolveHome(): string {
 
   const candidates = [
     process.env.SODIUM_PET_HOME,
+    readDataDirMarker(),
     // 开发环境沿用固定目录
     !app.isPackaged && isWin ? legacyWinDir : '',
     // 老用户：原目录里已有存档就继续用
@@ -206,13 +219,68 @@ function bundledSkins(): string {
   return bundledDir('skins')
 }
 
+/** 一个皮肤是否完整：skin.json + Live2D 三件套（或 sprite/static 的入口文件）都在 */
+function skinLooksComplete(dir: string): boolean {
+  try {
+    const manifestPath = path.join(dir, 'skin.json')
+    if (!fs.existsSync(manifestPath)) return false
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+      avatar?: { type?: string; entry?: string }
+      states?: Record<string, { image?: string }>
+    }
+    const entry = manifest.avatar?.entry
+    if (entry && !fs.existsSync(path.join(dir, entry))) return false
+    if (manifest.avatar?.type === 'live2d') {
+      const moc = path.join(dir, 'model.moc3')
+      if (fs.existsSync(moc) === false && !fs.readdirSync(dir).some((f) => f.endsWith('.moc3'))) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 皮肤目录自愈：不再「目录存在就跳过」。
+ * 逐个内置皮肤检查，缺文件就从安装包补；安装包本身缺失时给出明确错误。
+ */
+function ensureSkins(force = false): { ok: boolean; repaired: string[]; missing: string[]; error?: string } {
+  const src = bundledSkins()
+  const dst = userSkins()
+  const repaired: string[] = []
+  const missing: string[] = []
+
+  if (!fs.existsSync(src)) {
+    console.error('[skins] 安装包缺少皮肤目录:', src)
+    return { ok: false, repaired, missing, error: `安装包缺少皮肤目录 ${src}` }
+  }
+
+  let names: string[] = []
+  try {
+    names = fs.readdirSync(src, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+  } catch (err) {
+    return { ok: false, repaired, missing, error: String(err) }
+  }
+
+  for (const name of names) {
+    const target = path.join(dst, name)
+    if (!force && skinLooksComplete(target)) continue
+    try {
+      fs.cpSync(path.join(src, name), target, { recursive: true, force: true })
+      if (skinLooksComplete(target)) repaired.push(name)
+      else missing.push(name)
+    } catch (err) {
+      console.warn('[skins] 复制失败', name, err)
+      missing.push(name)
+    }
+  }
+  if (repaired.length) console.log('[skins] 已修复/补齐:', repaired.join(', '))
+  if (missing.length) console.warn('[skins] 仍不完整:', missing.join(', '))
+  return { ok: missing.length === 0, repaired, missing }
+}
+
 function userSkins(): string {
   const dir = path.join(HOME, 'skins')
-  try {
-    if (!fs.existsSync(dir)) fs.cpSync(bundledSkins(), dir, { recursive: true })
-  } catch (err) {
-    console.warn('[skins] 播种失败，使用空目录', err)
-  }
   try {
     fs.mkdirSync(dir, { recursive: true })
   } catch {
@@ -240,6 +308,10 @@ function registerProtocol(): void {
       if (url.host === 'skins') {
         abs = path.join(userSkins(), rel)
         root = userSkins()
+        if (!fs.existsSync(abs)) {
+          // 皮肤文件缺失时先尝试自愈一次（杀软隔离 / 解压不完整都能救回来）
+          ensureSkins()
+        }
       } else if (url.host === 'lib') {
         abs = path.join(libRoot(), rel)
         root = libRoot()
@@ -305,6 +377,10 @@ function registerProtocol(): void {
         })
       }
 
+      if (!fs.existsSync(abs)) {
+        console.warn('[pet://] 文件不存在:', url.href)
+        return new Response('not found: ' + url.pathname, { status: 404 })
+      }
       return await net.fetch(pathToFileURL(abs).toString())
     } catch (err) {
       console.error('[pet://]', err)
@@ -2260,6 +2336,51 @@ function registerIpc(): void {
   }))
   ipcMain.on('pet:data:open', () => void shell.openPath(HOME))
   ipcMain.handle('pet:hotkey:get', () => petHotkey)
+  ipcMain.handle('pet:skins:repair', () => ensureSkins(true))
+  ipcMain.handle('pet:data:choose', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择数据目录（存档 / 皮肤会复制过去，旧的不会删）',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (res.canceled || !res.filePaths[0]) return { ok: false, canceled: true }
+    const target = res.filePaths[0]
+    if (path.resolve(target) === path.resolve(HOME)) return { ok: false, error: '这就是当前的数据目录' }
+    try {
+      const profiles = path.join(target, 'data', 'profiles')
+      if (fs.existsSync(profiles) && fs.readdirSync(profiles).length > 0) {
+        return { ok: false, error: '这个文件夹里已经有别的存档了，请换一个空文件夹' }
+      }
+    } catch {
+      /* 读不了就继续走写探针 */
+    }
+    try {
+      fs.mkdirSync(path.join(target, 'data'), { recursive: true })
+      const probe = path.join(target, 'data', '.probe')
+      fs.writeFileSync(probe, 'ok')
+      fs.unlinkSync(probe)
+    } catch (err) {
+      return { ok: false, error: '这个文件夹不可写：' + String(err) }
+    }
+    try {
+      fs.cpSync(path.join(HOME, 'data'), path.join(target, 'data'), { recursive: true, force: true })
+      const skinsSrc = path.join(HOME, 'skins')
+      if (fs.existsSync(skinsSrc)) {
+        fs.cpSync(skinsSrc, path.join(target, 'skins'), { recursive: true, force: true })
+      }
+    } catch (err) {
+      return { ok: false, error: '复制数据失败：' + String(err) }
+    }
+    try {
+      fs.writeFileSync(path.join(path.dirname(app.getPath('exe')), 'datadir.txt'), target, 'utf8')
+    } catch (err) {
+      return { ok: false, error: '写入目录标记失败（安装目录不可写？）：' + String(err) }
+    }
+    return { ok: true, target }
+  })
+  ipcMain.on('pet:app:relaunch', () => {
+    app.relaunch()
+    app.exit(0)
+  })
 
   ipcMain.handle('pet:kb:list', () => kb.list())
   ipcMain.handle('pet:kb:add', (_e, name: string) => {
@@ -2461,6 +2582,7 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     console.log('[pet] home =', HOME)
+    ensureSkins()
     registerProtocol()
     registerIpc()
     createWindow()

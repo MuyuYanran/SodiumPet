@@ -23,6 +23,9 @@ export interface PetBridge {
   openStorage: () => void
   dataInfo: () => Promise<{ home: string; portable: boolean }>
   getHotkey: () => Promise<string>
+  repairSkins: () => Promise<{ ok: boolean; repaired: string[]; missing: string[]; error?: string }>
+  chooseDataDir: () => Promise<{ ok: boolean; target?: string; error?: string; canceled?: boolean }>
+  relaunchApp: () => void
   openDataDir: () => void
   openDetail: () => void
   setChatExpanded: (open: boolean) => void
@@ -141,6 +144,9 @@ contextBridge.exposeInMainWorld('pet', {
   openStorage: () => ipcRenderer.send('pet:storage:open'),
   dataInfo: () => ipcRenderer.invoke('pet:data:info'),
   getHotkey: () => ipcRenderer.invoke('pet:hotkey:get'),
+  repairSkins: () => ipcRenderer.invoke('pet:skins:repair'),
+  chooseDataDir: () => ipcRenderer.invoke('pet:data:choose'),
+  relaunchApp: () => ipcRenderer.send('pet:app:relaunch'),
   openDataDir: () => ipcRenderer.send('pet:data:open'),
   openDetail: () => ipcRenderer.send('pet:detail:open'),
   setChatExpanded: (open: boolean) => ipcRenderer.send('pet:chat:expand', open),

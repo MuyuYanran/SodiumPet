@@ -35,8 +35,17 @@ export default function App(): React.ReactElement {
         setCfg(latest)
         const skinId = latest.currentSkin || 'xiaona'
         const baseUrl = `pet://skins/${skinId}/`
-        const res = await fetch(`${baseUrl}skin.json`)
-        if (!res.ok) throw new Error(`读取皮肤清单失败：HTTP ${res.status}`)
+        let res = await fetch(`${baseUrl}skin.json`)
+        if (!res.ok) {
+          // 皮肤文件缺失/被杀软吞了：先让主进程自愈一次再重试
+          const fix = await a?.repairSkins?.()
+          if (fix) res = await fetch(`${baseUrl}skin.json`)
+          if (!res.ok) {
+            throw new Error(
+              `皮肤文件不完整（HTTP ${res.status}）。已尝试自动修复，请检查杀毒软件是否隔离了 skins 目录，或重新解压安装包。`
+            )
+          }
+        }
         const skin = (await res.json()) as SkinManifest
 
         const adapter = await createAvatar({ skin, baseUrl })

@@ -22,6 +22,9 @@ export interface PetApi {
   openStorage: () => void
   dataInfo: () => Promise<{ home: string; portable: boolean }>
   getHotkey: () => Promise<string>
+  repairSkins: () => Promise<{ ok: boolean; repaired: string[]; missing: string[]; error?: string }>
+  chooseDataDir: () => Promise<{ ok: boolean; target?: string; error?: string; canceled?: boolean }>
+  relaunchApp: () => void
   openDataDir: () => void
   openDetail: () => void
   setChatExpanded: (open: boolean) => void
