@@ -21,7 +21,13 @@ import { rollAccident } from '../shared/accidents'
 import { ITEMS, itemById, levelOf } from '../shared/petState'
 import { barkText } from '../shared/barks'
 import { findPreset } from '../shared/dialogue'
-import { applyCatalog, snapshotCatalog } from '../shared/catalog'
+import {
+  applyCatalog,
+  snapshotCatalog,
+  getCustomEvents,
+  type CustomEventDef,
+  type EffectDelta
+} from '../shared/catalog'
 import { mergeCatalog, type ModFile } from '../shared/mod'
 import { elementOf } from '../shared/elements'
 import { desktopCapturer } from 'electron'
@@ -965,7 +971,9 @@ function say(text: string, duration = 6500): void {
   } else {
     pendingBubble = payload
   }
+  bubbleWindow?.setAlwaysOnTop(true, 'screen-saver')
   bubbleWindow?.showInactive()
+  bubbleWindow?.moveTop()
   if (bubbleTimer) clearTimeout(bubbleTimer)
   bubbleTimer = setTimeout(() => bubbleWindow?.hide(), duration)
 }
@@ -1131,14 +1139,41 @@ function broadcastMedia(): void {
 
 let nextBarkAt = Date.now() + 25_000
 
-let activeEvent: { id: string; until: number } | null = null
+interface ActiveEvent {
+  id: string
+  until: number
+  kind: 'water' | 'custom'
+  label?: string
+  onResolve?: EffectDelta
+  onTimeout?: EffectDelta
+  resolveText?: string
+  timeoutText?: string
+}
+let activeEvent: ActiveEvent | null = null
 let nextEventAt = Date.now() + 120_000
+
+/** 把数值增量格式化成「心情 +8 · 氧化 -12」 */
+function formatEffect(e?: EffectDelta): string {
+  if (!e) return ''
+  const names: Array<[keyof EffectDelta, string]> = [
+    ['mood', '心情'],
+    ['bond', '羁绊'],
+    ['electron', '电子'],
+    ['satiety', '饱食'],
+    ['oxidation', '氧化'],
+    ['paraffin', '石蜡']
+  ]
+  return names
+    .filter(([k]) => typeof e[k] === 'number' && e[k] !== 0)
+    .map(([k, label]) => `${label} ${(e[k] as number) > 0 ? '+' : ''}${e[k]}`)
+    .join(' · ')
+}
 let lastChargeBark = 0
 
 function startWaterEvent(): void {
   if (activeEvent) return
   const id = String(Date.now())
-  activeEvent = { id, until: Date.now() + 10_000 }
+  activeEvent = { id, until: Date.now() + 10_000, kind: 'water' }
   mainWindow?.webContents.send('pet:event', { id, type: 'water', until: activeEvent.until })
   mainWindow?.webContents.send('pet:motion', 'shake')
   say(
@@ -1151,10 +1186,63 @@ function startWaterEvent(): void {
     if (activeEvent?.id === id) {
       activeEvent = null
       store.applyChatEffect({ mood: -10, oxidation: 15 })
+      mainWindow?.webContents.send('pet:toast', '没来得及擦：心情 -10 · 氧化 +15')
       mainWindow?.webContents.send('pet:event', null)
       say('（低头看了看手臂）呜……还是沾到了，表面有点发灰 (´･ω･)  ', 7000)
     }
   }, 10_000)
+}
+
+/** 用户自定义突发事件：到点触发，点击 = 完成，超时按惩罚结算 */
+function fireCustomEvent(ev: CustomEventDef): void {
+  if (activeEvent) return
+  const id = 'custom-' + Date.now().toString(36)
+  const duration = Math.max(5, Math.min(600, Number(ev.durationSec) || 15))
+  activeEvent = {
+    id,
+    until: Date.now() + duration * 1000,
+    kind: 'custom',
+    label: ev.name,
+    onResolve: ev.onResolve ?? {},
+    onTimeout: ev.onTimeout ?? {},
+    resolveText: ev.resolveText,
+    timeoutText: ev.timeoutText
+  }
+  mainWindow?.webContents.send('pet:event', { id, type: 'custom', label: ev.name, until: activeEvent.until })
+  say(ev.text || ('（' + ev.name + '）'), Math.min(duration * 1000, 7000))
+  setTimeout(() => {
+    if (activeEvent?.id !== id) return
+    const current = activeEvent
+    activeEvent = null
+    const eff = current.onTimeout ?? {}
+    store.applyChatEffect(eff)
+    mainWindow?.webContents.send('pet:toast', (ev.name || '事件') + ' 超时：' + (formatEffect(eff) || '没处理'))
+    mainWindow?.webContents.send('pet:event', null)
+    if (ev.timeoutText) say(ev.timeoutText, 6000)
+  }, duration * 1000)
+}
+
+function startCustomEventLoop(): void {
+  const nextAt = new Map<string, number>()
+  setInterval(() => {
+    if (!store.getConfig().eventsEnabled) return
+    const snap = store.snapshot()
+    if (snap.sleeping || snap.job) return
+    const now = Date.now()
+    for (const ev of getCustomEvents()) {
+      if (!ev || ev.enabled === false) continue
+      const everyMs = Math.max(30_000, (Number(ev.everyMin) || 30) * 60_000)
+      let at = nextAt.get(ev.id)
+      if (at === undefined) {
+        at = now + everyMs * (0.5 + Math.random())
+        nextAt.set(ev.id, at)
+        continue
+      }
+      if (now < at) continue
+      nextAt.set(ev.id, now + everyMs * (0.5 + Math.random()))
+      if (!activeEvent) fireCustomEvent(ev)
+    }
+  }, 15_000)
 }
 
 function scheduleEvents(): void {
@@ -1731,12 +1819,16 @@ function createChatBar(): void {
       sandbox: false
     }
   })
-  chatBar.setAlwaysOnTop(true, 'screen-saver')
+  // 输入栏放在低一档：气泡和桌宠都是 screen-saver 层级，必须盖在输入栏上面
+  chatBar.setAlwaysOnTop(true, 'floating')
   chatBar.loadFile(path.join(__dirname, '../renderer/index.html'), {
     query: { view: 'chat' }
   })
   chatBar.once('ready-to-show', () => {
     if (menuWindow?.isVisible()) chatBar?.showInactive()
+  })
+  chatBar.on('show', () => {
+    if (bubbleWindow?.isVisible()) bubbleWindow.moveTop()
   })
   chatBar.on('blur', () => {
     setTimeout(() => {
@@ -2473,10 +2565,20 @@ function registerIpc(): void {
 
   ipcMain.on('pet:event:resolve', (_e, id: string) => {
     if (activeEvent?.id === String(id)) {
+      const ev = activeEvent
       activeEvent = null
-      store.applyChatEffect({ mood: 3 })
-      mainWindow?.webContents.send('pet:event', null)
-      say('（拍拍胸口）呼……差一点，谢谢你~ (￣▽￣)', 5000)
+      if (ev.kind === 'custom') {
+        const eff = ev.onResolve ?? {}
+        store.applyChatEffect(eff)
+        mainWindow?.webContents.send('pet:toast', formatEffect(eff) || '处理好了')
+        mainWindow?.webContents.send('pet:event', null)
+        say(ev.resolveText || '（开心）解决啦，谢谢你~ (￣▽￣)', 5000)
+      } else {
+        store.applyChatEffect({ mood: 8, oxidation: -12 })
+        mainWindow?.webContents.send('pet:toast', '擦干啦：心情 +8 · 氧化 -12')
+        mainWindow?.webContents.send('pet:event', null)
+        say('（拍拍胸口）呼……擦干净了，谢谢你~ (￣▽￣)', 5000)
+      }
     }
   })
 
@@ -2676,6 +2778,7 @@ if (!gotLock) {
     scheduleBarks()
     scheduleSuggestions()
     scheduleEvents()
+    startCustomEventLoop()
     startMusicServer()
 
     // 皮肤目录扫描：手动放入的模型自动生成预设

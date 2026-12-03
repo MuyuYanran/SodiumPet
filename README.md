@@ -152,6 +152,7 @@ Windows 版本的代码签名由 [SignPath Foundation](https://signpath.org) 免
 - Live2D Cubism Core 版权归 Live2D Inc.，使用需遵守其许可。
 - 参考了「虚拟桌宠模拟器（VPet）」的部分玩法设计（数值、任务倍率、成就、音乐等思路），代码为独立实现。
 - 元素特征文案结合真实化学性质与 EL-Cross-Lab 世界观撰写。
+- 感谢 **暮雨烟然** 在发布前对 Windows 版本做的独立复核：发现 zip 中文文件名编码、数据目录优先级、单实例静默退出、API Key 明文落盘等问题，直接推动了 v0.1.6 的分发相关修复。
 
 ## License
 

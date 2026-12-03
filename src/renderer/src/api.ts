@@ -93,7 +93,7 @@ export interface PetApi {
   onBubbleChunk: (cb: (text: string) => void) => () => void
   onBubbleStreamEnd: (cb: (d: { duration: number }) => void) => () => void
   onToast: (cb: (text: string) => void) => () => void
-  onEvent: (cb: (e: { id: string; type: string; until: number } | null) => void) => () => void
+  onEvent: (cb: (e: { id: string; type: string; until: number; label?: string } | null) => void) => () => void
   onMotion: (cb: (name: string) => void) => () => void
   eventResolve: (id: string) => void
   getPhotos: () => Promise<PhotoMeta[]>

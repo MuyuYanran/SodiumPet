@@ -526,3 +526,27 @@ body,
 [data-theme='day'] .ped-picker-title {
   color: #33415a;
 }
+
+/* 自定义突发事件卡片 */
+.ev-card {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.ev-card .field {
+  margin-bottom: 6px;
+}
+.ev-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ev-effects .ev-num {
+  width: 74px;
+  margin-right: 6px;
+}

@@ -15,7 +15,7 @@ export default function App(): React.ReactElement {
   const [hint, setHint] = useState(true)
   const [cfg, setCfg] = useState<PetConfig>(DEFAULT_CONFIG)
   const [toast, setToast] = useState('')
-  const [eventInfo, setEventInfo] = useState<{ id: string; type: string; until: number } | null>(null)
+  const [eventInfo, setEventInfo] = useState<{ id: string; type: string; until: number; label?: string } | null>(null)
   const [eventNow, setEventNow] = useState(Date.now())
   const cfgRef = useRef<PetConfig>(DEFAULT_CONFIG)
   const loadedSkinRef = useRef('')
@@ -238,9 +238,10 @@ export default function App(): React.ReactElement {
       {toast && <div className="pet-toast">{toast}</div>}
       {eventInfo && (
         <div className="water-event">
-          <div className="water-droplet">💧</div>
+          <div className="water-droplet">{eventInfo.type === 'custom' ? '❗' : '💧'}</div>
           <div className="water-text">
-            快擦干！{Math.max(0, Math.ceil((eventInfo.until - eventNow) / 1000))}s
+            {eventInfo.label ? eventInfo.label + ' ' : '快擦干！'}
+            {Math.max(0, Math.ceil((eventInfo.until - eventNow) / 1000))}s
           </div>
         </div>
       )}
