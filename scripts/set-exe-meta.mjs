@@ -22,13 +22,18 @@ const ico = path.join(root, 'assets', 'app.ico')
 const rceditName = process.arch === 'ia32' ? 'rcedit-ia32.exe' : 'rcedit-x64.exe'
 const rcedit = path.join(root, 'scripts', rceditName)
 
-const OUT_DIRS = {
-  x64: path.join(root, 'release', 'win-unpacked'),
-  ia32: path.join(root, 'release', 'win-ia32-unpacked')
-}
+// 输出目录：支持 PET_OUT_DIR 覆盖（单目录打包时用），
+// 否则按架构分别处理 release/win-unpacked 与 release/win-ia32-unpacked。
+const outBase = process.env.PET_OUT_DIR || ''
+const OUT_DIRS = outBase
+  ? { single: path.join(root, outBase) }
+  : {
+      x64: path.join(root, 'release', 'win-unpacked'),
+      ia32: path.join(root, 'release', 'win-ia32-unpacked')
+    }
 
 const only = process.argv[2]
-const targets = only ? [[only, OUT_DIRS[only]]] : Object.entries(OUT_DIRS)
+const targets = only && OUT_DIRS[only] ? [[only, OUT_DIRS[only]]] : Object.entries(OUT_DIRS)
 
 if (!fs.existsSync(ico)) {
   console.error('[exe-meta] 找不到 assets/app.ico')

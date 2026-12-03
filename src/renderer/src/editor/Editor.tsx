@@ -266,6 +266,14 @@ export default function Editor(): React.ReactElement {
       })
   }
 
+  function setItemEffect(key: string, value: number): void {
+    if (!draft) return
+    const eff = { ...((draft.effects as Record<string, number> | undefined) ?? {}) }
+    if (!value) delete eff[key]
+    else eff[key] = value
+    setDraft({ ...draft, effects: eff })
+  }
+
   function patchEvent(index: number, patch: Partial<CustomEventDef>): void {
     setEvents((arr) => arr.map((e, i) => (i === index ? { ...e, ...patch } : e)))
   }
@@ -1303,6 +1311,32 @@ export default function Editor(): React.ReactElement {
                       onChange={(e) => setField('exp', Number(e.target.value) || undefined)}
                     />
                   </div>
+                  <div className="section-title">使用加成</div>
+                  <div className="field ev-effects">
+                    {(
+                      [
+                        ['satiety', '饱食'],
+                        ['paraffin', '石蜡油'],
+                        ['electron', '电子'],
+                        ['mood', '心情'],
+                        ['oxidation', '氧化'],
+                        ['bond', '好感度']
+                      ] as const
+                    ).map(([k, label]) => (
+                      <input
+                        key={k}
+                        className="text-input ev-num"
+                        type="number"
+                        title={label}
+                        placeholder={label}
+                        value={(draft.effects as Record<string, number> | undefined)?.[k] ?? ''}
+                        onChange={(e) => setItemEffect(k, Number(e.target.value))}
+                      />
+                    ))}
+                  </div>
+                  <p className="tips">
+                    正数是加成、负数是消耗（比如药品让氧化 -25）；留空表示这一项不变。
+                  </p>
                 </>
               )}
 

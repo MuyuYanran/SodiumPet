@@ -22,3 +22,7 @@ release/shot-*.png
 # 构建与测试的临时产物
 build/*.bak
 *.tmp
+
+# 临时打包输出
+/release-new/
+/release-*/
